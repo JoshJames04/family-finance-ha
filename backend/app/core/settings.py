@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     data_dir: Path = Path("/data")
     database_url: str | None = None  # default derived from data_dir below
     log_level: str = "INFO"
+    local_category_suggestions: bool = False
     ha_url: str = "http://supervisor/core"
     supervisor_token: SecretStr | None = None
     options_file: Path | None = None

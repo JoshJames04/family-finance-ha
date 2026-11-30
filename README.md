@@ -2,6 +2,13 @@
 
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=github)](https://github.com/sponsors/JoshJames04)
 
+To suggest transaction categories from confirmed history, enable
+`local_category_suggestions` in the add-on configuration and restart the add-on.
+Standalone installs can set `FF_LOCAL_CATEGORY_SUGGESTIONS=true`. Open **Review**
+to accept a suggestion or choose a different category. Learning is local to each
+account and works with statement imports, manual entries and Starling. The
+option is off by default.
+
 A self-hosted household finance application for Home Assistant. Family Finance is
 designed to become the single source of truth for a household's financial life:
 budgeting, forecasting, payroll, savings, debts, subscriptions and day-to-day

@@ -17,13 +17,16 @@ the refundable balance).
 """
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
 
+from app.domain import local_classifier
 from app.domain.expected_matches import eligible_matches
 from app.domain.periods import (
     PeriodLockedError,
@@ -121,13 +124,29 @@ def apply_rules(session: Session, household_id: int,
         stmt = stmt.where(Transaction.account_id.in_(account_ids))
     if since is not None:
         stmt = stmt.where(Transaction.date >= since)
+    models: dict[int, local_classifier.PayeeClassifier] = {}
+    use_classifier = session.info.get("local_category_suggestions")
     applied = suggested = unmatched = 0
     for t in session.scalars(stmt):
-        if not _automatic_editable(session, t):
+        if t.transfer_id is not None or not _automatic_editable(session, t):
             continue
         rule = match_rule(session, household_id, t.payee,
                           account_id=t.account_id, amount_pence=t.amount_pence)
         if rule is None:
+            if use_classifier and t.suggested_category_id is None:
+                if t.account_id not in models:
+                    try:
+                        with session.begin_nested():
+                            models[t.account_id] = local_classifier.train(
+                                session, household_id, t.account_id)
+                    except SQLAlchemyError:
+                        logging.getLogger(__name__).warning("Local category history unavailable")
+                        models[t.account_id] = local_classifier.PayeeClassifier(())
+                prediction = models[t.account_id].predict(t.payee)
+                if prediction is not None:
+                    t.suggested_category_id = prediction
+                    suggested += 1
+                    continue
             unmatched += 1
         elif rule.auto_apply:
             t.category_id = rule.category_id

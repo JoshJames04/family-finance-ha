@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.api import schemas
 from app.api.audit import emit
 from app.api.deps import ActorDep, HouseholdDep, ProfileDep, SessionDep
-from app.domain import categorise, rbac
+from app.domain import categorise, local_classifier, rbac
 from app.persistence.models import (
     Account,
     CategorisationRule,
@@ -85,6 +85,15 @@ def _account_scope(session: Session, household_id: int, value: object,
             or not rbac.visible(account.owner_profile_id, profile)
             or not rbac.write_allowed(account.owner_profile_id, profile)):
         raise HTTPException(422, "account not found")
+
+
+@router.get("/classifier/quality")
+def classifier_quality(account_id: int, profile: ProfileDep, household: HouseholdDep,
+                       session: SessionDep) -> dict[str, dict[str, int]]:
+    if account_id not in _allowed(session, household.id, profile):
+        raise HTTPException(404, "account not found")
+    return local_classifier.held_out(
+        local_classifier.confirmed_history(session, household.id, account_id))
 
 
 @router.get("/rules",

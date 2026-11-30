@@ -3,6 +3,37 @@
 **Status:** Proposed reference architecture — decisions tracked in
 [ADRs](adr/). This document is the map; ADRs are the authority for each call.
 
+## Local category suggestions
+
+The optional payee classifier runs in the backend process. It creates an in-memory
+word-frequency index for each account encountered in a categorisation pass. Up to
+4,096 recent category-bearing audit events supply examples. Each transaction
+contributes at most once, and only when the latest explicit choice matches its
+current category. Archived categories, transfers, void rows and authored splits
+are excluded. Existing history without a recorded user choice supplies no evidence.
+
+A word needs two confirmations and a single consistent category to vote. The
+winning category needs 90% of the votes to be suggested. This score measures
+agreement among words and is not a calibrated probability. Rules and provider
+mappings retain priority. Rebuilding the index on the next pass incorporates
+corrections. Review shows eligible uncategorised rows even when the model abstains.
+A user confirms or changes the category using the normal audited transaction edit.
+
+The account-scoped `GET /api/v1/categorisation/classifier/quality?account_id=…`
+returns total, suggested and correct counts for the newest fifth of confirmed
+transactions, keeping whole dates together. Training excludes corrections made
+on or after the holdout boundary. The response includes unfamiliar payees and
+categories with fewer than two prior examples. Precision is correct/suggested
+and coverage is suggested/total; a zero denominator means no measurement.
+
+The reproducible synthetic benchmark runs from the backend directory with
+`python -m pytest -qs tests/test_local_classifier_benchmark.py`. It reports
+held-out coverage and correct suggestions by cohort, training and inference time,
+and peak traced Python allocations. It reads no installation data. The feature
+offers suggestions only. Household precision and coverage on newer confirmed
+transactions and representative Home Assistant resource use are prerequisites
+for evaluating automatic application.
+
 ## 1. Overview
 
 ```

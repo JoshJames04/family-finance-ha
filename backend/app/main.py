@@ -97,7 +97,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 backup.restore_from(snapshot, db_path)
                 engine = create_app_engine(db_url)
 
-        init_session_factory(engine)
+        init_session_factory(engine, local_category_suggestions=settings.local_category_suggestions)
         app.state.engine = engine
         if not integrity_check(engine):
             log.error("database integrity_check failed on boot")
