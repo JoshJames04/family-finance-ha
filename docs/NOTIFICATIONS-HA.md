@@ -152,6 +152,21 @@ creating an automation while already inside it is not a historical replay.
 Actual visual-editor, multi-target and notification-delivery validation remains
 under #441.
 
+| Domain | Named targets available in the editor | Other supported criteria |
+| --- | --- | --- |
+| Bills | One or several enabled bill sensors, drawn from All or Selected bills | Days until due |
+| Banking and cashflow | One or several enabled account sensors, or all permitted accounts in the banking blueprint | Balance, safe to spend, lowest projected balance, banking event type and expense amount |
+| Budgets | One or several enabled budget sensors | Remaining GBP and usage percent. The budget family stream also carries committed budget events. |
+| Goals | One or several enabled goal sensors | Funded GBP, funded percent and days until target |
+| Payroll | One or several enabled payday sensors for authorised employments | Days until payday. Overtime, payslip and estimate changes use the payroll family stream. |
+| Gifts and seasonal budgets | One or several enabled seasonal budget or occasion sensors | Remaining GBP, usage percent and days until occasion. Individual gift events use the gifts family stream. |
+| Subscriptions, loans, energy and operations | A family event stream for the household | Choose the event type and match the published local record ID when present. These families have no named per-record picker. |
+
+An integration option of **All** enables eligible numeric sensors within the cap.
+The native numeric-state automation then watches the entities selected in its
+own picker. A newly discovered sensor must be added to that automation. The
+banking blueprint's empty account selection also covers future permitted accounts.
+
 ## Version 1 payload catalogue
 
 The integration publishes `event` entities for bills, banking, budgets,
@@ -318,8 +333,23 @@ historical ownership cannot be reconstructed from the current account alone.
 Use the visual Event trigger with `family_finance_banking_event`, select the
 desired `event_type`, and optionally match its local `entity_kind` / `entity_id`.
 Numeric account entities remain available for visual balance threshold triggers.
-Named multi-account/member controls and real visual-editor acceptance remain
-tracked separately in #432 / #441.
+The [Banking event blueprint](../blueprints/automation/family_finance/banking_event.yaml)
+adds visual controls for the household connection, event type, named accounts,
+optional expense threshold in GBP and actions. In **Settings > Automations &
+scenes > Blueprints > Import blueprint**, paste the GitHub file URL for your
+installed version. Select **Create automation**. Leave **Account balance
+sensors** empty for all accounts the connection can read. To watch one or more
+shared accounts, enable their balance sensors in integration options, then pick
+those sensors by name. The blueprint matches the originating configuration entry
+and local account ID. Other monetary sensors and unavailable selections cannot
+match a specific account.
+
+Account balance and mapped connection events carry the account identity in Safe
+mode. For transaction events, select Detailed mode to match a named account or
+an amount. With either filter active, a transaction missing the corresponding
+detail is skipped. Without filters, Safe works for all supported banking events.
+The current HA machine scope includes shared banking only. Payroll profile and
+destination grants do not make a member's private banking selectable.
 
 The eight existing device trigger names remain: bill due, bill overdue, sync
 failed, goal milestone, low balance, notification pending, payday and payslip
@@ -328,7 +358,7 @@ First successful connection/reload seeds the summary baseline without replaying
 historical conditions. Each emitted event includes `config_entry_id`, and device
 triggers filter it so another configured household cannot activate the device.
 
-### Scoped payroll backend feed; private HA access pending
+### Scoped payroll event delivery
 
 `overtime.recorded` is emitted when a new draft overtime entry is committed,
 including the existing permitted app/HA action paths. It describes recorded hours
@@ -352,19 +382,10 @@ Safe mode keeps structural dates/status/source only. Rollback removes changes an
 events together. Event delivery/retry uses the existing durable cursor.
 
 Both types inherit the employment owner's visibility even when pay lands in a
-shared account. They are available through the authenticated, profile-aware backend
-feed. **The current HA service token has no private payroll grant and cannot read
-either new type**, in Safe or Detailed mode. The integration does not send a member
-identity, and it cannot impersonate an employment owner. These writer hooks are
-backend groundwork; they do not deliver a private payroll automation to HA.
-
-Admin-selected private read grants require the access-model decision in
-#532 (under #524/#432). Rich detail opt-in and named entity selection do not grant private
-access. The existing HA adapter can publish an authorised canonical payroll row,
-but mocked/harness publication proves that adapter behavior only; real service
-HTTP tests prove the current private denial. No private HA automation recipe is
-claimed until explicit access is designed, approved and tested. Renaming preserves
-the employment ID for authorised backend consumers.
+shared account. The HA service can read eligible rows after an administrator
+grants the payroll profile and any required private destination under
+[Private payroll reads](#private-payroll-reads). Revoking the grant stops
+subsequent private reads. Renaming an employment preserves its ID.
 
 ## Cursor, retry and offline behaviour
 
@@ -416,14 +437,11 @@ remain to be captured during the owner's review. No screenshots are fabricated.
 ### 3. A new imported expense exceeds GBP 50
 
 1. An app administrator enables Detailed event data after reading its warning.
-2. Create an **Other triggers > Event** trigger with event type
-   `family_finance_banking_event` and event data `event_type: transaction.imported`.
-   Add `config_entry_id` for the intended configured household when more than one
-   is installed. These are fields in the visual Event form, not YAML editing.
-3. Add a **Template** condition in the visual condition editor:
-   `{{ trigger.event.data.amount_pence | default(0) | int < -5000 }}`.
-   Negative pence denote expenses. Optionally filter the opaque `account_id` for
-   one or several authorised accounts.
+2. Create an automation from the **Family Finance banking event** blueprint.
+   Select the household connection and **transaction.imported**. Leave the account
+   list empty for all permitted accounts, or select the balance sensors by name.
+3. Enable **Only expenses above a threshold** and set **Expense threshold** to
+   `50`. An expense of exactly GBP 50 does not fire.
 4. In a notification action's message field use
    `{{ trigger.event.data.payee }}: {{ (trigger.event.data.amount_pence | int | abs) / 100 }} GBP`.
    Save. A no-op sync or duplicate provider item must not create a new outbox row.
