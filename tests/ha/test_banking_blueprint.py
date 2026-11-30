@@ -13,7 +13,7 @@ async def test_banking_blueprint_scopes_named_accounts_and_expense_threshold(has
     entry = MockConfigEntry(domain=DOMAIN, data={"url": "http://synthetic", "household_id": 1},
                             options={"accounts_mode": "all"})
     entry.add_to_hass(hass)
-    items = [{"family": "accounts", "id": str(i), "name": f"Account {i}",
+    items = [{"family": "accounts", "id": f"account:{i}", "name": f"Account {i}",
               "value": "1.00", "unit": "GBP"} for i in (11, 12, 13)]
     with patch("custom_components.family_finance.api.FamilyFinanceClient.async_fetch_items",
                new_callable=AsyncMock, return_value=items):
