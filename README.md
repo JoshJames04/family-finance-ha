@@ -144,6 +144,11 @@ fault injection (`dev/ingress-proxy/`), plus the issue #460
 acceptance harness `dev/ff460_acceptance.py` (Tests A–G against a
 dedicated synthetic-data volume).
 
+The Home Assistant automation editor can watch named bills, accounts and goals or
+all opted-in items in a household. Two importable blueprints provide bill lead
+times, account and goal thresholds, and banking events filtered by account and
+expense amount. See the [automation recipes and installed HAOS examples](docs/NOTIFICATIONS-HA.md#five-visual-editor-recipes).
+
 ## Privacy
 
 Home Assistant private payroll reads are off by default. A signed-in administrator
