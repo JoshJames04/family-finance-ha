@@ -51,6 +51,7 @@ tax corrections, loan attribution, and seasonal actual versus committed budgets.
 
 - **Budgeting** — monthly, annual and custom-period budgets with original
   budget, revised forecast, actuals, variance and forecast-accuracy tracking.
+- The expenditure forecast includes confirmed recurring bills under their category, including uncategorised bills.
 - **Cash-flow forecasting** — date-aware projected balances, safe-to-spend,
   payday intelligence and overdraft risk warnings. Salary is projected from
   the employment's payday rule — no run needed — using effective salary/tax
@@ -191,7 +192,14 @@ Dashboard and Forecast default to the signed-in member's salary payment account
 when their active employments point to one available account. Otherwise, the
 account selector lets them choose which account to forecast. The balance chart
 uses that account's scheduled movements. The calendar defaults to the same
-account and can also show all visible accounts.
+account and can also show all visible accounts. Before an account is selected,
+the calendar shows all visible accounts and labels that scope.
+
+The Shared page keeps member funding and the selected period available when budget lines fail to load.
+Retry the budget details to restore the shared spending total.
+
+Upcoming totals and the forecast calendar show schedule loading errors with a retry option.
+A successfully loaded empty schedule shows zero cash flow.
 
 Budget starts with **All**, combining the visible plans for the selected period.
 The section tables show planned spending and income alongside their actual totals.
