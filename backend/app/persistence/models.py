@@ -243,6 +243,8 @@ class Transaction(TimestampMixin, Base):
         ForeignKey("transaction.id"), nullable=True, index=True)
     suggested_category_id: Mapped[int | None] = mapped_column(
         ForeignKey("category.id"), nullable=True)
+    classifier_suggestion: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("0"))
     # Provider-supplied classification verbatim (e.g. Starling's
     # spendingCategory) — retained for audit/remapping; category_id
     # carries the household-resolved result.

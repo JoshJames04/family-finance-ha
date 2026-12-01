@@ -101,6 +101,13 @@ def test_local_suggestions_require_confirmations_and_account_scope(
     assert unconfirmed.suggested_category_id is None
     assert protected.suggested_category_id is None
     assert rule_wins.suggested_category_id == cats["Dining"]
+    # A later explicit correction makes the previously unanimous words ambiguous.
+    tx.category_id = cats["Fuel"]
+    emit(session, household.id, "member", "update", "transaction", tx.id,
+         {"category_id": cats["Fuel"]})
+    categorise.apply_rules(session, household.id)
+    assert shared.suggested_category_id is None
+    assert rule_wins.suggested_category_id == cats["Dining"]
 
 
 def _rule(session: Session, household: Household, pattern: str,
@@ -245,6 +252,37 @@ class TestAutoRefund:
         _txn(session, account, "Refund", 1_500)
         assert categorise.auto_link_refunds(
             session, household.id) == 0
+
+
+def test_automatic_application_requires_local_holdout_and_explicit_account_opt_in(
+    session: Session, household: Household, account: Account, cats: dict[str, int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import timedelta
+
+    from app.domain import local_classifier
+    from app.persistence.models import AuditEvent
+
+    start = date(2024, 1, 1)
+    history = [local_classifier.Example(f"Cafe {i}", cats["Dining"],
+               start + timedelta(days=i), start + timedelta(days=i)) for i in range(500)]
+    monkeypatch.setattr(local_classifier, "confirmed_history", lambda *_: history)
+    session.info["local_category_suggestions"] = True
+    assert not local_classifier.train(session, household.id, account.id).validated_categories
+    session.info["auto_apply_accounts"] = {account.id}
+    assert local_classifier.train(session, household.id, account.id).validated_categories == {
+        cats["Dining"]}
+    target = _txn(session, account, "Cafe downtown", -300)
+    result = categorise.apply_rules(session, household.id, transaction_ids=[target.id])
+    assert result.auto_applied == 1 and target.category_id == cats["Dining"]
+    assert session.scalar(select(AuditEvent.id).where(
+        AuditEvent.action == "classifier_apply", AuditEvent.entity_id == target.id)) is not None
+    target.category_id = None
+    result = categorise.apply_rules(session, household.id, transaction_ids=[target.id])
+    assert result.suggested == 1 and target.category_id is None
+    history[-1] = local_classifier.Example("Cafe wrong", cats["Fuel"],
+                                          start + timedelta(days=500), start + timedelta(days=500))
+    assert not local_classifier.train(session, household.id, account.id).validated_categories
 
 
 def test_latest_clear_excludes_a_later_automatically_restored_label(

@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from app.persistence.models import Transaction
+
 
 def tokens(payee: str) -> set[str]:
     return {word for word in re.findall(r"[^\W\d_]+", payee.casefold()) if len(word) > 2}
@@ -22,6 +24,7 @@ class PayeeClassifier:
 
     def __init__(self, history: Iterable[tuple[str, int]]):
         self.counts: dict[str, Counter[int]] = defaultdict(Counter)
+        self.validated_categories: set[int] = set()
         for payee, category in history:
             for word in tokens(payee):
                 self.counts[word][category] += 1
@@ -86,15 +89,45 @@ def confirmed_history(session: Session, household_id: int, account_id: int) -> l
 
 def train(session: Session, household_id: int, account_id: int) -> PayeeClassifier:
     history = confirmed_history(session, household_id, account_id)
-    return PayeeClassifier((e.payee, e.category_id) for e in history)
+    model = PayeeClassifier((e.payee, e.category_id) for e in history)
+    if account_id in session.info.get("auto_apply_accounts", ()):
+        _, model.validated_categories = evaluate(history)
+    return model
 
 
-def held_out(history: list[Example]) -> dict[str, dict[str, int]]:
+def apply_validated(session: Session, household_id: int, transaction: Transaction,
+                    category_id: int) -> bool:
+    """An explicit edit or clear can reverse this decision permanently."""
+    from sqlalchemy import select
+
+    from app.api.audit import emit
+    from app.persistence.models import AuditEvent, Transaction
+
+    created = select(Transaction.created_at).where(
+        Transaction.id == transaction.id).scalar_subquery()
+
+    previous = session.scalar(select(AuditEvent.id).where(
+        AuditEvent.household_id == household_id, AuditEvent.entity_type == "transaction",
+        AuditEvent.entity_id == transaction.id, AuditEvent.action == "classifier_apply",
+        AuditEvent.created_at >= created).limit(1))
+    if previous is not None:
+        return False
+    transaction.category_id = category_id
+    transaction.suggested_category_id = None
+    transaction.classifier_suggestion = False
+    emit(session, household_id, "local_classifier", "classifier_apply", "transaction",
+         transaction.id, {"category_id": category_id, "previous_category_id": None,
+                          "account_id": transaction.account_id})
+    return True
+
+
+def evaluate(history: list[Example]) -> tuple[dict[str, dict[str, int]], set[int]]:
     """Hold out the newest fifth, keeping whole dates together and future edits out."""
     metrics = {name: {"total": 0, "suggested": 0, "correct": 0}
                for name in ("all", "unfamiliar_payees", "sparse_categories")}
     if not history:
-        return metrics
+        return metrics, set()
+    unseen_predictions: Counter[int] = Counter()
     ordered = sorted(history, key=lambda e: e.purchased)
     boundary = ordered[min(len(ordered) - 1, len(ordered) * 4 // 5)].purchased
     prior = [e for e in ordered if max(e.purchased, e.confirmed) < boundary]
@@ -108,10 +141,16 @@ def held_out(history: list[Example]) -> dict[str, dict[str, int]]:
         groups = ["all"]
         if e.payee.casefold() not in known:
             groups.append("unfamiliar_payees")
+            if guess is not None:
+                unseen_predictions[guess] += 1
         if counts[e.category_id] < 2:
             groups.append("sparse_categories")
         for name in groups:
             metrics[name]["total"] += 1
             metrics[name]["suggested"] += int(guess is not None)
             metrics[name]["correct"] += int(guess == e.category_id)
-    return metrics
+    unseen = metrics["unfamiliar_payees"]
+    if (unseen["suggested"] < 100 or unseen["correct"] != unseen["suggested"]
+            or unseen["suggested"] < 0.1 * unseen["total"]):
+        return metrics, set()
+    return metrics, {c for c, n in unseen_predictions.items() if n >= 30}

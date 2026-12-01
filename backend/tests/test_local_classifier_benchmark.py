@@ -3,7 +3,7 @@ import time
 import tracemalloc
 from datetime import date
 
-from app.domain.local_classifier import Example, PayeeClassifier, held_out
+from app.domain.local_classifier import Example, PayeeClassifier, evaluate
 
 
 def test_synthetic_holdout() -> None:
@@ -54,7 +54,8 @@ def test_holdout_keeps_later_corrections_and_same_day_out_of_training() -> None:
                 Example("Rail Two", 2, day(2), day(7)),
                 Example("Cafe East", 1, day(5), day(6)),
                 Example("Rail Three", 2, day(5), day(6))]
-    results = held_out(examples)
+    results, eligible = evaluate(examples)
+    assert not eligible
     assert results["all"] == {"total": 2, "suggested": 1, "correct": 1}
     assert results["unfamiliar_payees"] == results["all"]
     assert results["sparse_categories"] == {"total": 1, "suggested": 0, "correct": 0}

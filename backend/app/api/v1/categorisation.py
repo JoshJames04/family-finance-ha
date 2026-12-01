@@ -89,11 +89,15 @@ def _account_scope(session: Session, household_id: int, value: object,
 
 @router.get("/classifier/quality")
 def classifier_quality(account_id: int, profile: ProfileDep, household: HouseholdDep,
-                       session: SessionDep) -> dict[str, dict[str, int]]:
+                       session: SessionDep) -> schemas.ClassifierQualityOut:
     if account_id not in _allowed(session, household.id, profile):
         raise HTTPException(404, "account not found")
-    return local_classifier.held_out(
+    cohorts, validated = local_classifier.evaluate(
         local_classifier.confirmed_history(session, household.id, account_id))
+    return schemas.ClassifierQualityOut(
+        cohorts=cohorts, validated_category_ids=sorted(validated),
+        auto_apply_opted_in=bool(session.info.get("local_category_suggestions")
+                                 and account_id in session.info.get("auto_apply_accounts", ())))
 
 
 @router.get("/rules",

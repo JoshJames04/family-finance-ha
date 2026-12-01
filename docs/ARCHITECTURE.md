@@ -16,7 +16,9 @@ A word needs two confirmations and a single consistent category to vote. The
 winning category needs 90% of the votes to be suggested. This score measures
 agreement among words and is not a calibrated probability. Rules and provider
 mappings retain priority. Rebuilding the index on the next pass incorporates
-corrections. Review shows eligible uncategorised rows even when the model abstains.
+corrections and refreshes existing classifier suggestions, including clearing a
+prediction that became ambiguous. Suggestions from rules and providers retain
+their provenance. Review shows eligible uncategorised rows even when the model abstains.
 A user confirms or changes the category using the normal audited transaction edit.
 
 The account-scoped `GET /api/v1/categorisation/classifier/quality?account_id=…`
@@ -40,10 +42,20 @@ the sparse and ambiguous examples. Precision on suggested rows was 3/3 and
 coverage was 3/6. These model-only timings exclude database queries, process RSS
 and other add-on work. The six labels cannot establish household precision.
 
-The feature
-offers suggestions only. Household precision and coverage on newer confirmed
-transactions and representative Home Assistant resource use are prerequisites
-for evaluating automatic application.
+Automatic application requires an account ID explicitly listed in
+`local_category_auto_apply_accounts` and local suggestions enabled. The account
+must produce at least 100 correct suggestions on unfamiliar held-out payees,
+zero incorrect suggestions on that cohort and at least 10% coverage. The
+predicted category needs at least 30 correct unfamiliar-payee predictions.
+The backend measures these conditions again when training. The six-row fixture
+alone cannot enable automatic application. Known account names and provider
+aliases stay on the existing transfer path.
+
+Each automatic category change records a `classifier_apply` transaction audit
+event with the category and previous value. The regular transaction editor
+can replace or clear the result. The classifier only auto-applies once per
+transaction, so a subsequent user clear persists through later passes.
+Reconciled and locked rows retain their existing edit restrictions.
 
 ## 1. Overview
 

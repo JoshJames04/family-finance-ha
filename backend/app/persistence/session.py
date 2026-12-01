@@ -10,11 +10,14 @@ from sqlalchemy.orm import Session, sessionmaker
 _session_factory: sessionmaker[Session] | None = None
 
 
-def init_session_factory(engine: Engine, *, local_category_suggestions: bool = False
-                         ) -> sessionmaker[Session]:
+def init_session_factory(
+    engine: Engine, *, local_category_suggestions: bool = False,
+    auto_apply_accounts: frozenset[int] = frozenset(),
+) -> sessionmaker[Session]:
     global _session_factory
     _session_factory = sessionmaker(bind=engine, expire_on_commit=False,
-                                  info={"local_category_suggestions": local_category_suggestions})
+                                  info={"local_category_suggestions": local_category_suggestions,
+                                        "auto_apply_accounts": auto_apply_accounts})
     return _session_factory
 
 

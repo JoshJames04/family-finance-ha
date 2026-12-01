@@ -4985,6 +4985,19 @@ export interface components {
             /** Archived */
             archived?: boolean | null;
         };
+        /** ClassifierQualityOut */
+        ClassifierQualityOut: {
+            /** Cohorts */
+            cohorts: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /** Validated Category Ids */
+            validated_category_ids: number[];
+            /** Auto Apply Opted In */
+            auto_apply_opted_in: boolean;
+        };
         /** CommitmentIn */
         CommitmentIn: {
             /** Name */
@@ -16560,11 +16573,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: {
-                            [key: string]: number;
-                        };
-                    };
+                    "application/json": components["schemas"]["ClassifierQualityOut"];
                 };
             };
             /** @description Validation Error */

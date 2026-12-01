@@ -9,6 +9,12 @@ to accept a suggestion or choose a different category. Learning is local to each
 account and works with statement imports, manual entries and Starling. The
 option is off by default.
 
+For an account with enough confirmed history, the installation owner can
+explicitly list its numeric account ID in `local_category_auto_apply_accounts`
+(comma-separated, empty by default). Eligible accounts must first pass their
+own chronological validation. Clear or change an automatic category in
+Transactions. See the [validation thresholds and measurements](docs/ARCHITECTURE.md#local-category-suggestions).
+
 A self-hosted household finance application for Home Assistant. Family Finance is
 designed to become the single source of truth for a household's financial life:
 budgeting, forecasting, payroll, savings, debts, subscriptions and day-to-day

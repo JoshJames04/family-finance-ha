@@ -112,7 +112,8 @@ def list_transactions(
                           Transaction.status.in_((TransactionStatus.pending,
                                                   TransactionStatus.cleared)))
         if not session.info.get("local_category_suggestions"):
-            stmt = stmt.where(Transaction.suggested_category_id.is_not(None))
+            stmt = stmt.where(Transaction.suggested_category_id.is_not(None),
+                              Transaction.classifier_suggestion.is_(False))
     if owner_profile_id is not None:
         stmt = stmt.where(Account.owner_profile_id == owner_profile_id)
     if shared_only:
@@ -296,6 +297,7 @@ def patch_transaction(
     if "category_id" in changed and t.category_id is not None:
         from app.domain import categorise
         t.suggested_category_id = None
+        t.classifier_suggestion = False
         categorise.learn(session, household.id, t.payee,
                          t.category_id, account_id=t.account_id)
     if new_status is not None:
@@ -381,6 +383,7 @@ def bulk_transactions(
                 from app.domain import categorise
                 t.category_id = body.category_id
                 t.suggested_category_id = None
+                t.classifier_suggestion = False
                 categorise.learn(session, household.id, t.payee,
                                  body.category_id, account_id=t.account_id)
             if body.status is not None:
