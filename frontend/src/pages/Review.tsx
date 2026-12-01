@@ -15,7 +15,7 @@ import { Badge } from "../components/Badge";
 import { Money } from "../components/Money";
 import { Button } from "../components/Button";
 import { IconTile, PageHeader } from "../components/Display";
-import { EmptyState, Skeleton } from "../components/Feedback";
+import { EmptyState, ErrorState, Skeleton } from "../components/Feedback";
 import { formatDateTime, formatSmartDate } from "../lib/format";
 
 type Anomaly = components["schemas"]["AnomalyFlagOut"];
@@ -75,11 +75,14 @@ export function Review() {
           : undefined}
       />
 
+      {review.categoryRows.error && (
+        <ErrorState message={review.categoryRows.error} onRetry={review.categoryRows.refetch} />
+      )}
       {review.loading ? (
         <div className="flex flex-col gap-4">
           {[0, 1, 2].map((i) => <Skeleton key={i} className="h-28 rounded-xl" />)}
         </div>
-      ) : review.total === 0 ? (
+      ) : review.total === 0 && !review.categoryRows.error ? (
         <Panel>
           <EmptyState
             icon={CheckCheck}
@@ -91,7 +94,12 @@ export function Review() {
         <div className="flex flex-col gap-4">
           {categoryRows.length > 0 && (
             <Panel title={`Transaction categories (${review.categoryRows.data?.total})`}>
-              {categoryRows.map((tx) => {
+              {categories.error && <ErrorState message={categories.error} onRetry={categories.refetch} />}
+              {categories.loading && !categories.data && <Skeleton className="h-12" />}
+              {categories.data?.items.length === 0 && (
+                <p>Create a household category in Settings to categorise these transactions.</p>
+              )}
+              {categories.data && categoryRows.map((tx) => {
                 const options = categories.data?.items ?? [];
                 const proposed = options.some((c) => c.id === tx.suggested_category_id)
                   ? tx.suggested_category_id : null;

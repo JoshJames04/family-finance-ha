@@ -247,6 +247,21 @@ class TestAutoRefund:
             session, household.id) == 0
 
 
+def test_latest_clear_excludes_a_later_automatically_restored_label(
+    session: Session, household: Household, account: Account, cats: dict[str, int],
+) -> None:
+    from app.api.audit import emit
+    from app.domain.local_classifier import confirmed_history
+
+    row = _txn(session, account, "Cafe", -200, category_id=cats["Dining"])
+    for choice in (cats["Dining"], None):
+        emit(session, household.id, "member", "update", "transaction", row.id,
+             {"category_id": choice})
+        session.flush()
+    # The database row now matches the old explicit label after a subsequent rule pass.
+    assert confirmed_history(session, household.id, account.id) == []
+
+
 def test_statement_import_works_without_classifier_history(
     session: Session, household: Household, account: Account, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
