@@ -11,6 +11,22 @@ release pipeline (multi-arch GHCR image + GitHub release).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-01
+
+### Added
+
+- Build Home Assistant automations for all or selected bills, accounts and goals.
+  Banking and threshold blueprints support visual setup and avoid duplicate
+  notifications on reload (#432, #441, #522, #524).
+- Enter a percentage uplift when adding an employer salary revision (#560).
+- Get optional on-device category suggestions from confirmed transactions.
+  Automatic application requires per-account opt-in and measured accuracy (#575).
+
+### Fixed
+
+- Limit daily energy estimates to 731 days (#674).
+- Stabilise forecast calendar tests across month boundaries (#671).
+
 ## [1.5.7] - 2026-11-26
 
 ### Changed
