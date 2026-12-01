@@ -30,6 +30,7 @@ from app.domain.transactions import CorrectionError
 from app.persistence.models import (
     Account,
     Category,
+    ReportingPeriod,
     Role,
     Transaction,
     TransactionSplit,
@@ -73,6 +74,7 @@ def list_transactions(
     account_id: Annotated[int | None, Query()] = None,
     category_id: Annotated[int | None, Query()] = None,
     uncategorised: bool = False,
+    category_review: bool = False,
     owner_profile_id: Annotated[int | None, Query()] = None,
     shared_only: bool = False,
     budget_side: Literal["expense", "income"] | None = None,
@@ -100,6 +102,18 @@ def list_transactions(
         stmt = stmt.where(
             Account.owner_profile_id.is_(None)
             | (Account.owner_profile_id == profile.id))
+    if category_review:
+        locked = select(ReportingPeriod.id).where(
+            ReportingPeriod.household_id == household.id, ReportingPeriod.locked.is_(True),
+            ReportingPeriod.start_date <= Transaction.date,
+            ReportingPeriod.end_date >= Transaction.date).exists()
+        stmt = stmt.where(Transaction.category_id.is_(None), Transaction.transfer_id.is_(None),
+                          ~Transaction.splits.any(), ~locked,
+                          Transaction.status.in_((TransactionStatus.pending,
+                                                  TransactionStatus.cleared)))
+        if not session.info.get("local_category_suggestions"):
+            stmt = stmt.where(Transaction.suggested_category_id.is_not(None),
+                              Transaction.classifier_suggestion.is_(False))
     if owner_profile_id is not None:
         stmt = stmt.where(Account.owner_profile_id == owner_profile_id)
     if shared_only:
@@ -236,13 +250,16 @@ def create_transaction(
     )
     session.add(t)
     session.flush()
+    if t.category_id is None and session.info.get("local_category_suggestions"):
+        from app.domain import categorise
+        categorise.apply_rules(session, household.id, transaction_ids=[t.id])
     if body.refund_of_id is not None:
         from app.domain.refunds import link_refund
         orig = _get(session, household.id, body.refund_of_id,
                     profile)
         link_refund(session, t, orig)
     emit(session, household.id, actor, "create", "transaction", t.id,
-         {"account_id": a.id, "amount_pence": t.amount_pence})
+         {"account_id": a.id, "amount_pence": t.amount_pence, "category_id": body.category_id})
     financial_events.evaluate_budgets(session, household.id)
     return schemas.TransactionOut.model_validate(t)
 
@@ -260,12 +277,19 @@ def get_transaction(
 def patch_transaction(
     txn_id: int, body: schemas.TransactionPatch,
     household: HouseholdDep, session: SessionDep, actor: ActorDep,
-    profile: ProfileDep,
+    profile: ProfileDep, category_review: bool = False,
 ) -> schemas.TransactionOut:
     t = _get(session, household.id, txn_id, profile)
     _write_account(session, household.id, t.account_id, profile)
     financial_events.evaluate_budgets(session, household.id)
     assert_editable(session, t)
+    if category_review:
+        if (t.category_id is not None or t.transfer_id is not None or t.splits
+                or t.status == TransactionStatus.void):
+            raise HTTPException(409, "Transaction is no longer awaiting a category")
+        category = session.get(Category, body.category_id) if body.category_id is not None else None
+        if category is None or category.household_id != household.id or category.archived:
+            raise HTTPException(422, "Choose an active household category")
     changed = body.model_dump(exclude_unset=True)
     new_status = changed.pop("status", None)
     for k, v in changed.items():
@@ -273,6 +297,7 @@ def patch_transaction(
     if "category_id" in changed and t.category_id is not None:
         from app.domain import categorise
         t.suggested_category_id = None
+        t.classifier_suggestion = False
         categorise.learn(session, household.id, t.payee,
                          t.category_id, account_id=t.account_id)
     if new_status is not None:
@@ -331,7 +356,7 @@ def correct_transaction(
                          body.category_id, account_id=corrected.account_id)
     session.flush()
     emit(session, household.id, actor, "correct", "transaction",
-         corrected.id, {"corrects": txn_id, "reason": body.reason})
+         corrected.id, {"corrects": txn_id, "reason": body.reason, "category_id": body.category_id})
     financial_events.evaluate_budgets(session, household.id)
     return schemas.TransactionOut.model_validate(corrected)
 
@@ -358,6 +383,7 @@ def bulk_transactions(
                 from app.domain import categorise
                 t.category_id = body.category_id
                 t.suggested_category_id = None
+                t.classifier_suggestion = False
                 categorise.learn(session, household.id, t.payee,
                                  body.category_id, account_id=t.account_id)
             if body.status is not None:
@@ -370,7 +396,7 @@ def bulk_transactions(
     session.flush()
     for tid in applied:
         emit(session, household.id, actor, "bulk_update",
-             "transaction", tid)
+             "transaction", tid, {"category_id": body.category_id} if body.category_id else None)
     if applied:
         financial_events.evaluate_budgets(session, household.id)
     return schemas.BulkResult(applied=applied, rejected=rejected)

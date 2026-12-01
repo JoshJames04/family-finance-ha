@@ -2,6 +2,19 @@
 
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=github)](https://github.com/sponsors/JoshJames04)
 
+To suggest transaction categories from confirmed history, enable
+`local_category_suggestions` in the add-on configuration and restart the add-on.
+Standalone installs can set `FF_LOCAL_CATEGORY_SUGGESTIONS=true`. Open **Review**
+to accept a suggestion or choose a different category. Learning is local to each
+account and works with statement imports, manual entries and Starling. The
+option is off by default.
+
+For an account with enough confirmed history, the installation owner can
+explicitly list its numeric account ID in `local_category_auto_apply_accounts`
+(comma-separated, empty by default). Eligible accounts must first pass their
+own chronological validation. Clear or change an automatic category in
+Transactions. See the [validation thresholds and measurements](docs/ARCHITECTURE.md#local-category-suggestions).
+
 A self-hosted household finance application for Home Assistant. Family Finance is
 designed to become the single source of truth for a household's financial life:
 budgeting, forecasting, payroll, savings, debts, subscriptions and day-to-day
@@ -143,6 +156,11 @@ Supervisor-emulating proxy at the trusted ingress IP with chaos
 fault injection (`dev/ingress-proxy/`), plus the issue #460
 acceptance harness `dev/ff460_acceptance.py` (Tests A–G against a
 dedicated synthetic-data volume).
+
+The Home Assistant automation editor can watch named bills, accounts and goals or
+all opted-in items in a household. Two importable blueprints provide bill lead
+times, account and goal thresholds, and banking events filtered by account and
+expense amount. See the [automation recipes and installed HAOS examples](docs/NOTIFICATIONS-HA.md#five-visual-editor-recipes).
 
 ## Privacy
 

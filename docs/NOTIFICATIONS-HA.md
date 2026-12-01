@@ -149,8 +149,27 @@ native controls support arbitrary day/amount/percent thresholds without YAML.
 State/Template conditions can express equality or compare a selected event's
 stable ID. Native numeric triggers fire on entry into their configured range;
 creating an automation while already inside it is not a historical replay.
-Actual visual-editor, multi-target and notification-delivery validation remains
-under #441.
+For bills, accounts and goals, the **Family Finance threshold crossing** blueprint
+compares successful observations. Native Numeric state can interpret recovery
+from `unavailable` as a new crossing, even when the underlying value stayed in
+range. Choose the blueprint when recovery or newly discovered targets matter.
+
+| Domain | Named targets available in the editor | Other supported criteria |
+| --- | --- | --- |
+| Bills | One or several enabled bill sensors, drawn from All or Selected bills | Days until due |
+| Banking and cashflow | One or several enabled account sensors, or all permitted accounts in the banking blueprint | Balance, safe to spend, lowest projected balance, banking event type and expense amount |
+| Budgets | One or several enabled budget sensors | Remaining GBP and usage percent. The budget family stream also carries committed budget events. |
+| Goals | One or several enabled goal sensors | Funded GBP, funded percent and days until target |
+| Payroll | One or several enabled payday sensors for authorised employments | Days until payday. Overtime, payslip and estimate changes use the payroll family stream. |
+| Gifts and seasonal budgets | One or several enabled seasonal budget or occasion sensors | Remaining GBP, usage percent and days until occasion. Individual gift events use the gifts family stream. |
+| Subscriptions, loans, energy and operations | A family event stream for the household | Choose the event type and match the published local record ID when present. These families have no named per-record picker. |
+
+An integration option of **All** enables eligible numeric sensors within the cap.
+The native numeric-state automation then watches the entities selected in its
+own picker. A newly discovered sensor must be added to that automation. The
+banking blueprint's empty account selection also covers future permitted accounts.
+The threshold blueprint's empty sensor selection follows future opted-in metrics
+within the same cap. A newly discovered metric establishes its own baseline.
 
 ## Version 1 payload catalogue
 
@@ -233,8 +252,8 @@ both modes. For a completion notification, use an Event trigger for
 `family_finance_goals_event` with `event_type: goal.completed` and the intended
 `config_entry_id`; optionally select stable `entity_id` values in a Template
 condition. Detailed actions can use `{{ trigger.event.data.name }}` and
-`{{ trigger.event.data.amount_gbp }}`. Actual editor and delivery acceptance are
-still required under #441.
+`{{ trigger.event.data.amount_gbp }}`. The installed example below exercises the
+separate goal-percent criterion.
 
 Completion dates and funded amounts come from the chronological contribution
 ledger, even when transfers are linked out of date order. Linking a future-dated
@@ -318,8 +337,23 @@ historical ownership cannot be reconstructed from the current account alone.
 Use the visual Event trigger with `family_finance_banking_event`, select the
 desired `event_type`, and optionally match its local `entity_kind` / `entity_id`.
 Numeric account entities remain available for visual balance threshold triggers.
-Named multi-account/member controls and real visual-editor acceptance remain
-tracked separately in #432 / #441.
+The [Banking event blueprint](../blueprints/automation/family_finance/banking_event.yaml)
+adds visual controls for the household connection, event type, named accounts,
+optional expense threshold in GBP and actions. In **Settings > Automations &
+scenes > Blueprints > Import blueprint**, paste the GitHub file URL for your
+installed version. Select **Create automation**. Leave **Account balance
+sensors** empty for all accounts the connection can read. To watch one or more
+shared accounts, enable their balance sensors in integration options, then pick
+those sensors by name. The blueprint matches the originating configuration entry
+and local account ID. Other monetary sensors and unavailable selections cannot
+match a specific account.
+
+Account balance and mapped connection events carry the account identity in Safe
+mode. For transaction events, select Detailed mode to match a named account or
+an amount. With either filter active, a transaction missing the corresponding
+detail is skipped. Without filters, Safe works for all supported banking events.
+The current HA machine scope includes shared banking only. Payroll profile and
+destination grants do not make a member's private banking selectable.
 
 The eight existing device trigger names remain: bill due, bill overdue, sync
 failed, goal milestone, low balance, notification pending, payday and payslip
@@ -328,7 +362,7 @@ First successful connection/reload seeds the summary baseline without replaying
 historical conditions. Each emitted event includes `config_entry_id`, and device
 triggers filter it so another configured household cannot activate the device.
 
-### Scoped payroll backend feed; private HA access pending
+### Scoped payroll event delivery
 
 `overtime.recorded` is emitted when a new draft overtime entry is committed,
 including the existing permitted app/HA action paths. It describes recorded hours
@@ -352,19 +386,10 @@ Safe mode keeps structural dates/status/source only. Rollback removes changes an
 events together. Event delivery/retry uses the existing durable cursor.
 
 Both types inherit the employment owner's visibility even when pay lands in a
-shared account. They are available through the authenticated, profile-aware backend
-feed. **The current HA service token has no private payroll grant and cannot read
-either new type**, in Safe or Detailed mode. The integration does not send a member
-identity, and it cannot impersonate an employment owner. These writer hooks are
-backend groundwork; they do not deliver a private payroll automation to HA.
-
-Admin-selected private read grants require the access-model decision in
-#532 (under #524/#432). Rich detail opt-in and named entity selection do not grant private
-access. The existing HA adapter can publish an authorised canonical payroll row,
-but mocked/harness publication proves that adapter behavior only; real service
-HTTP tests prove the current private denial. No private HA automation recipe is
-claimed until explicit access is designed, approved and tested. Renaming preserves
-the employment ID for authorised backend consumers.
+shared account. The HA service can read eligible rows after an administrator
+grants the payroll profile and any required private destination under
+[Private payroll reads](#private-payroll-reads). Revoking the grant stops
+subsequent private reads. Renaming an employment preserves its ID.
 
 ## Cursor, retry and offline behaviour
 
@@ -388,70 +413,125 @@ claimed by those tests.
 
 ## Five visual-editor recipes
 
-These are step-by-step recipes for the actual HA editor controls, with synthetic
-names and values. They are implementation guidance, not completed live-editor
-acceptance evidence. Screenshots and installed HAOS/mobile/ingress validation
-remain to be captured during the owner's review. No screenshots are fabricated.
+In **Settings > Automations & scenes > Blueprints > Import blueprint**, paste the
+GitHub URL for the [threshold blueprint](../blueprints/automation/family_finance/metric_threshold.yaml)
+or [banking blueprint](../blueprints/automation/family_finance/banking_event.yaml)
+from your installed version. Open the blueprint to create an automation. Each
+rule selects a household connection, a financial criterion and actions. Account,
+bill and goal sensor values can enter HA history and action traces when opted in.
+
+Threshold rules compare successive valid observations. First discovery seeds a
+baseline. Each rule keeps a range-membership flag per eligible opaque item ID in
+the integration entry, so startup can detect an outside-to-inside change without
+storing the previous balance or item name in that checkpoint. A missing or
+archived source drops out after successful discovery. A failed poll leaves its
+last valid observation intact. A threshold action can use `trigger.name`,
+`trigger.item_id`, `trigger.entity_id`, `trigger.to_value` and
+`trigger.threshold`. The previous numeric `trigger.from_value` is available
+when both samples were seen in the running process. An entire excursion between
+two samples cannot be observed. Committed event families use the durable outbox.
 
 ### 1. A selected bill is due in three days
 
-1. In integration Configure, choose Selected Bills and pick one or several bills.
-2. Open **Settings > Automations & scenes > Create automation > Create new
-   automation**. Under When, add an **Entity > Numeric state** trigger and select
-   those bills' days-to-due sensors. Set Below to `4` and Above to `-1`.
-3. Under Then do, select the household's notification action and enter a reminder.
-4. Save. A crossing into three-or-fewer non-overdue days triggers once; remaining
-   within that range does not repeat each minute. An item already inside the
-   range when an automation is created needs the editor's Test flow, or a later
-   crossing, to exercise it. Choose All Bills in Configure for the bounded All set.
+1. In integration **Configure**, enable All or Selected Bills.
+2. Create an automation from **Family Finance threshold crossing**. Select the
+   household and **Bill due within N days**, set **Threshold** to `3`, and pick
+   one or several days-to-due sensors. An empty selection watches all opted-in bills.
+3. Add your notification action. For example,
+   `{{ trigger.name }} is due in {{ trigger.to_value | int }} days.`
+   Save. The rule enters range when a bill first has zero through three days left.
+
+![Bill due within three days for all opted-in bills](images/ha-automations/threshold-bills.png)
 
 ### 2. An account balance drops below GBP 100
 
 1. Opt in to Selected Accounts (or All within the cap).
-2. Create a **Numeric state** trigger for the selected account balance sensor(s),
-   Below `100`. The units are GBP, so enter pounds rather than pence.
-3. Optionally set For to ten minutes to ignore brief crossings. Add a notification
-   action and save. Use HA's trace to verify the selected entities and crossing.
+2. In **Family Finance threshold crossing**, choose the household and **Account
+   balance falls below GBP**. Set the threshold to `100`. Select named account
+   sensors, or leave the selection empty for all opted-in accounts.
+3. Add a notification such as
+   `{{ trigger.name }} is now GBP {{ trigger.to_value }}.` Save. Exactly GBP 100
+   remains outside the range.
+
+![Two named balance sensors selected for a GBP 100 threshold](images/ha-automations/threshold-accounts.png)
 
 ### 3. A new imported expense exceeds GBP 50
 
 1. An app administrator enables Detailed event data after reading its warning.
-2. Create an **Other triggers > Event** trigger with event type
-   `family_finance_banking_event` and event data `event_type: transaction.imported`.
-   Add `config_entry_id` for the intended configured household when more than one
-   is installed. These are fields in the visual Event form, not YAML editing.
-3. Add a **Template** condition in the visual condition editor:
-   `{{ trigger.event.data.amount_pence | default(0) | int < -5000 }}`.
-   Negative pence denote expenses. Optionally filter the opaque `account_id` for
-   one or several authorised accounts.
+2. Create an automation from the **Family Finance banking event** blueprint.
+   Select the household connection and **transaction.imported**. Leave the account
+   list empty for all permitted accounts, or select the balance sensors by name.
+3. Enable **Only expenses above a threshold** and set **Expense threshold** to
+   `50`. An expense of exactly GBP 50 does not fire.
 4. In a notification action's message field use
    `{{ trigger.event.data.payee }}: {{ (trigger.event.data.amount_pence | int | abs) / 100 }} GBP`.
    Save. A no-op sync or duplicate provider item must not create a new outbox row.
    Safe mode supports a generic imported-transaction notification without detail.
 
-### 4. A savings goal reaches 75 percent
+![Banking blueprint with two named accounts and the GBP expense control](images/ha-automations/transactions.png)
+
+### 4. A savings goal reaches 90 percent
 
 1. Opt in to Selected Goals and select the goal(s), or choose All Goals.
-2. Create a **Numeric state** trigger on the percent sensor(s), Above `74.99`.
-3. Add a celebratory notification action and save. A later crossing of 75 percent
-   fires once; staying above it does not repeat each refresh. The opaque entity
-   identity survives a goal rename. Choose a fresh crossing to validate the trace.
+2. In **Family Finance threshold crossing**, choose the household and **Savings
+   goal reaches N percent**. Enter `90`. Select one or several percent sensors,
+   or leave the selection empty for all opted-in goals.
+3. Add `{{ trigger.name }} reached {{ trigger.to_value }}%.` to the notification
+   message and save. Reaching exactly 90% qualifies.
+
+![A single savings goal selected for a 90 percent threshold](images/ha-automations/threshold-goals.png)
 
 ### 5. A subscription's observed price rises
 
 1. Enable Detailed event data with the app administrator's consent.
-2. Create an **Event** trigger for `family_finance_subscriptions_event`, with event
-   data `event_type: subscription.price_observed`; add the intended
-   `config_entry_id` and optionally the opaque `entity_id` for one subscription.
-3. Add a visual **Template** condition:
-   `{{ trigger.event.data.amount_pence | default(0) | int | abs > trigger.event.data.old_pence | default(0) | int | abs }}`.
+2. In **Add trigger > By type > Event > Manual event received**, enter
+   `family_finance_subscriptions_event` in **Event type**.
+3. In **Add condition**, choose **Template**. Use the following condition,
+   replacing the sample sensor with one belonging to the chosen household.
+
+   ```jinja
+   {% set e = trigger.event.data %}
+   {{ e.event_type == 'subscription.price_observed'
+      and e.config_entry_id == config_entry_id('sensor.family_finance_household_current')
+      and e.get('amount_pence') is integer and e.get('old_pence') is integer
+      and e.amount_pence > e.old_pence }}
+   ```
 4. Add a notification message using the supplied payee/date/old/new pence fields.
    Save. A recorded observation with unchanged price fails the condition. Test with
    a new synthetic observation; replaying the same deduplicated observation does
    not produce another canonical event.
 
-For multi-target recipes, select multiple numeric entities in the trigger's entity
-picker. Raw Event triggers can use visual Template conditions for an allowed list
+![Actual subscription condition in the Home Assistant automation editor](images/ha-automations/subscriptions.png)
+
+### Installed HAOS acceptance
+
+On Home Assistant Core 2026.11.2, the visual editor saved five recipes against a
+synthetic household. The bill reminder notified separately for Broadband and
+Water at three days. Two account balances fell from GBP 160 to GBP 90 and GBP 65.
+The Holiday fund reached 95%. A GBP 165 imported expense and a subscription price
+change from GBP 5 to GBP 7 completed their actions. The following renewal-change
+event failed the price condition. The seven messages appeared in HA's persistent
+notification drawer. The trace supplied numeric states for native Numeric state
+triggers and `trigger.event.data` for the two event-based automations.
+
+![Delivered synthetic notifications on HAOS](images/ha-automations/delivered.png)
+
+The threshold blueprint then delivered four bill actions when the lead time fell
+from seven to three days. The fourth bill, Museum, was created after the All rule
+was saved. A two-account rule delivered GBP 80 and GBP 85. The single-goal rule
+delivered 93%. An unchanged refresh and an integration reload retained exactly
+the same seven trace run IDs. For the restart check, the bills were rearmed at seven days and changed to three days while Core was offline. Startup delivered four new bill actions. The two account trace IDs and the goal trace ID stayed unchanged.
+
+During a separate offline interval, the backend committed imports into shared,
+member-private and other-household accounts. Re-enabling the connection delivered
+the single permitted shared import once. The Safe bus payload omitted payee,
+amount and account details. The renamed shared account retained its HA entity ID.
+Supervisor ingress displayed the Safe and Detailed controls at a 390-pixel mobile
+viewport. These checks used local notifications and synthetic inputs.
+
+![Safe and Detailed controls through mobile Supervisor ingress](images/ha-automations/mobile-ingress.png)
+
+For multi-target threshold recipes, select sensors in the blueprint's **Selected sensors** field. Raw Event triggers can use visual Template conditions for an allowed list
 of stable `entity_id` values. On an EventEntity state trigger, event details are in
 `trigger.to_state.attributes`; raw bus Event triggers use `trigger.event.data`.
 These are different HA trigger contexts and should not be interchanged.
@@ -468,8 +548,7 @@ condition such as `{{ trigger.event.data.entity_id | int in [17, 23] }}`, using
 IDs from synthetic event traces. These are form fields, not YAML editing.
 Use generic notification wording in Safe mode; Detailed mode can expose the
 name/payee and amount. Exercise a real mutation, then an unchanged replay, and
-inspect the trace. Installed HA visual-editor and notification delivery acceptance
-remains tracked in #441; synthetic harness tests do not claim that acceptance.
+inspect the trace.
 
 ## Configured energy-statistics ingestion
 
@@ -539,7 +618,7 @@ without guessing dates for existing seasonal records.
 real employment/payroll expected occurrence. It deduplicates on employment plus
 due date, including refresh, reload and catch-up inside the window. Employment
 ownership controls visibility even with a shared or absent destination account;
-the shared HA service does not receive private employment events. Regenerating
+private employment events require the explicit payroll read grants. Regenerating
 an expected occurrence does not discard the event's ownership reference.
 `payslip.state_changed` compares
 persisted lifecycle status only and never includes a filename, file path, document

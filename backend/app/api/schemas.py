@@ -244,6 +244,12 @@ class BulkTransactionOp(BaseModel):
     status: TransactionStatus | None = None
 
 
+class ClassifierQualityOut(BaseModel):
+    cohorts: dict[str, dict[str, int]]
+    validated_category_ids: list[int]
+    auto_apply_opted_in: bool
+
+
 class BulkResult(BaseModel):
     applied: list[int]
     rejected: list[dict[str, str]]

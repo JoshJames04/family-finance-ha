@@ -1,0 +1,55 @@
+blueprint:
+  name: Family Finance threshold crossing
+  description: Watch all opted-in bills, accounts or goals, or choose specific sensors. A first observation establishes the baseline.
+  domain: automation
+  input:
+    household:
+      name: Family Finance household connection
+      selector:
+        config_entry:
+          integration: family_finance
+    family:
+      name: Financial criterion
+      default: bills
+      selector:
+        select:
+          options:
+            - value: bills
+              label: Bill due within N days
+            - value: accounts
+              label: Account balance falls below GBP
+            - value: goals
+              label: Savings goal reaches N percent
+    selected:
+      name: Selected sensors
+      description: Leave empty for all opted-in sensors for this criterion, including future discoveries. Otherwise choose one or several.
+      default: []
+      selector:
+        entity:
+          filter:
+            integration: family_finance
+            domain: sensor
+          multiple: true
+    threshold:
+      name: Threshold
+      description: Enter whole days for bills, pounds for balances or a percentage for goals.
+      default: 3
+      selector:
+        number:
+          min: -100000000
+          max: 100000000
+          step: 0.01
+          mode: box
+    actions:
+      name: Actions
+      selector:
+        action: {}
+triggers:
+  - trigger: family_finance
+    entry_id: !input household
+    family: !input family
+    entities: !input selected
+    threshold: !input threshold
+actions: !input actions
+mode: queued
+max: 100

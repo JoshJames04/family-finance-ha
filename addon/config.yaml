@@ -24,10 +24,14 @@ ports:
 ports_description:
   8099/tcp: "App API + web UI — publish only if the custom integration or admin API needs a direct URL"
 options:
+  local_category_suggestions: false
+  local_category_auto_apply_accounts: ""
   admin_token: ""
   backup_dir: ""
   starling_webhook_public_key: ""
 schema:
+  local_category_suggestions: bool
+  local_category_auto_apply_accounts: "str?"
   admin_token: "str?"
   backup_dir: "str?"
   starling_webhook_public_key: "str?"
