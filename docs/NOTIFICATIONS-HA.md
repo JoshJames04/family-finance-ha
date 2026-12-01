@@ -566,6 +566,8 @@ by household/date, so reload retries cannot duplicate a day. Unchanged values ar
 suppressed within a coordinator session. Corrected recorder history is picked up
 within the rolling window. Supplier bills remain actual ledger transactions;
 energy costs from these readings and tariffs remain estimates.
+The energy estimate API returns daily costs for up to 731 inclusive calendar days
+per request. Longer ranges return HTTP 409. Split longer reports into windows.
 
 The HA APIs used here are documented by the
 [Event entity developer reference](https://contributors.home-assistant.io/core/entities/event/)
