@@ -192,7 +192,8 @@ Dashboard and Forecast default to the signed-in member's salary payment account
 when their active employments point to one available account. Otherwise, the
 account selector lets them choose which account to forecast. The balance chart
 uses that account's scheduled movements. The calendar defaults to the same
-account and can also show all visible accounts.
+account and can also show all visible accounts. Before an account is selected,
+the calendar shows all visible accounts and labels that scope.
 
 The Shared page keeps member funding and the selected period available when budget lines fail to load.
 Retry the budget details to restore the shared spending total.
