@@ -4,17 +4,16 @@
  * navigation and day selection are keyboard/mouse accessible. */
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { Forecast } from "../pages/Forecast";
-import { formatMonth } from "../lib/format";
+import { formatMonth, toISODate } from "../lib/format";
 
-const iso = (d: Date) => d.toISOString().slice(0, 10);
-const today = new Date();
+const today = new Date(2026, 5, 10, 12);
 const plus = (n: number) => {
   const d = new Date(today);
   d.setDate(d.getDate() + n);
-  return iso(d);
+  return toISODate(d);
 };
 
 const PROJECTION = {
@@ -76,7 +75,14 @@ function stubFetch(salaryAccountId: number | null = 7, movements = MOVEMENTS) {
 }
 
 describe("Forecast", () => {
-  afterEach(cleanup);
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(today);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
   it("uses the member's salary account even when another account is first", async () => {
     const fetch = stubFetch();
     render(<MemoryRouter><Forecast /></MemoryRouter>);
