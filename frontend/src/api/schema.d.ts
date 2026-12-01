@@ -3870,7 +3870,7 @@ export interface paths {
         /**
          * Get Estimate
          * @description Estimated cost over an inclusive window (default: current
-         *     month-to-date). Priced per-day under the effective tariff so a
+         *     month-to-date, maximum 731 days). Priced per-day under the effective tariff so a
          *     mid-window rate change splits naturally.
          */
         get: operations["get_estimate_api_v1_energy_estimate_get"];
