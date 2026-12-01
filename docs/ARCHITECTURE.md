@@ -29,7 +29,18 @@ and coverage is suggested/total; a zero denominator means no measurement.
 The reproducible synthetic benchmark runs from the backend directory with
 `python -m pytest -qs tests/test_local_classifier_benchmark.py`. It reports
 held-out coverage and correct suggestions by cohort, training and inference time,
-and peak traced Python allocations. It reads no installation data. The feature
+and peak traced Python allocations. It reads no installation data.
+
+On 1 December 2026 the isolated two-vCPU Home Assistant OS QA guest trained on
+3,003 synthetic examples in 778.32 ms. Predictions averaged 816.67 microseconds
+per row over 600 calls. Peak traced Python allocations were 159,008 bytes.
+The six held-out rows yielded two correct suggestions from two familiar payees,
+one correct suggestion from two unfamiliar payee strings, and abstentions on
+the sparse and ambiguous examples. Precision on suggested rows was 3/3 and
+coverage was 3/6. These model-only timings exclude database queries, process RSS
+and other add-on work. The six labels cannot establish household precision.
+
+The feature
 offers suggestions only. Household precision and coverage on newer confirmed
 transactions and representative Home Assistant resource use are prerequisites
 for evaluating automatic application.
