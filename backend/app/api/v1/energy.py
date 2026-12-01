@@ -108,7 +108,7 @@ def get_estimate(
         start: date_t | None = None,
         end: date_t | None = None) -> schemas.EnergyEstimateOut:
     """Estimated cost over an inclusive window (default: current
-    month-to-date). Priced per-day under the effective tariff so a
+    month-to-date, maximum 731 days). Priced per-day under the effective tariff so a
     mid-window rate change splits naturally."""
     if start is None or end is None:
         today = date_t.today()

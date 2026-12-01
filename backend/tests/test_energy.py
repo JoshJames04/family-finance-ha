@@ -81,6 +81,23 @@ class TestMillipencePrecision:
 
 
 class TestEdgeCases:
+    def test_window_limit(self, session: Session, household: Household) -> None:
+        start = date(2023, 1, 1)
+        _tariff(session, household.id, start, 20_000, 40)
+        session.flush()
+        est = energy.estimate(session, household.id, start, date(2024, 12, 31))
+        assert len(est.days) == 731
+        assert est.standing_pence == 731 * 40
+        with pytest.raises(EnergyError, match="731 days"):
+            energy.estimate(session, household.id, start, date(2025, 1, 1))
+
+    def test_final_calendar_day(self, session: Session, household: Household) -> None:
+        _tariff(session, household.id, date.max, 20_000, 40)
+        session.flush()
+        est = energy.estimate(session, household.id, date.max, date.max)
+        assert [d.date for d in est.days] == [date.max]
+        assert est.total_pence == 40
+
     def test_missing_day_counts_standing_only(
             self, session: Session, household: Household) -> None:
         hid = household.id
