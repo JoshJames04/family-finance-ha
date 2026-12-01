@@ -59,6 +59,21 @@ def _verify(client: TestClient, h: dict[str, str], acct: int,
 
 
 class TestVerification:
+    @pytest.mark.parametrize("correct", [False, True])
+    def test_rejects_statement_before_opening(
+            self, client: TestClient, h: dict, correct: bool) -> None:
+        aid = _acct(client, h, 10_000)
+        r = client.post(f"/api/v1/accounts/{aid}/verify-balance", headers=h,
+                        json={"asserted_balance": 10_000,
+                              "verified_date": "2025-12-31", "correct": correct})
+        assert r.status_code == 422, r.text
+        balance = client.get(f"/api/v1/accounts/{aid}/balance", headers=h).json()
+        assert balance["balance_pence"] == 10_000
+        history = client.get(f"/api/v1/accounts/{aid}/verifications", headers=h).json()
+        assert history["total"] == 0
+        opening_day = _verify(client, h, aid, 10_000, verified_date="2026-01-01")
+        assert opening_day["derived_pence"] == 10_000
+
     def test_backdated_verification_preserves_later_spending(
             self, client: TestClient, h: dict) -> None:
         aid = _acct(client, h, 100_000)
