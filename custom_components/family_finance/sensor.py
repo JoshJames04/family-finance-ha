@@ -219,6 +219,13 @@ class FamilyFinanceItemSensor(
         }
 
     @property
+    def extra_state_attributes(self):
+        """Let named balance sensors identify the local account in automations."""
+        if self._key[0] == "accounts":
+            return {"family_finance_account_id": self._key[1].removeprefix("account:")}
+        return {}
+
+    @property
     def name(self):
         for item in (self.coordinator.data or {}).get("items", []):
             if (item["family"], str(item["id"])) == self._key:

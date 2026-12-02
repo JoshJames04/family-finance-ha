@@ -2,6 +2,19 @@
 
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=github)](https://github.com/sponsors/JoshJames04)
 
+To suggest transaction categories from confirmed history, enable
+`local_category_suggestions` in the add-on configuration and restart the add-on.
+Standalone installs can set `FF_LOCAL_CATEGORY_SUGGESTIONS=true`. Open **Review**
+to accept a suggestion or choose a different category. Learning is local to each
+account and works with statement imports, manual entries and Starling. The
+option is off by default.
+
+For an account with enough confirmed history, the installation owner can
+explicitly list its numeric account ID in `local_category_auto_apply_accounts`
+(comma-separated, empty by default). Eligible accounts must first pass their
+own chronological validation. Clear or change an automatic category in
+Transactions. See the [validation thresholds and measurements](docs/ARCHITECTURE.md#local-category-suggestions).
+
 A self-hosted household finance application for Home Assistant. Family Finance is
 designed to become the single source of truth for a household's financial life:
 budgeting, forecasting, payroll, savings, debts, subscriptions and day-to-day
@@ -38,6 +51,7 @@ tax corrections, loan attribution, and seasonal actual versus committed budgets.
 
 - **Budgeting** — monthly, annual and custom-period budgets with original
   budget, revised forecast, actuals, variance and forecast-accuracy tracking.
+- The expenditure forecast includes confirmed recurring bills under their category, including uncategorised bills.
 - **Cash-flow forecasting** — date-aware projected balances, safe-to-spend,
   payday intelligence and overdraft risk warnings. Salary is projected from
   the employment's payday rule — no run needed — using effective salary/tax
@@ -144,6 +158,11 @@ fault injection (`dev/ingress-proxy/`), plus the issue #460
 acceptance harness `dev/ff460_acceptance.py` (Tests A–G against a
 dedicated synthetic-data volume).
 
+The Home Assistant automation editor can watch named bills, accounts and goals or
+all opted-in items in a household. Two importable blueprints provide bill lead
+times, account and goal thresholds, and banking events filtered by account and
+expense amount. See the [automation recipes and installed HAOS examples](docs/NOTIFICATIONS-HA.md#five-visual-editor-recipes).
+
 ## Privacy
 
 Home Assistant private payroll reads are off by default. A signed-in administrator
@@ -173,7 +192,14 @@ Dashboard and Forecast default to the signed-in member's salary payment account
 when their active employments point to one available account. Otherwise, the
 account selector lets them choose which account to forecast. The balance chart
 uses that account's scheduled movements. The calendar defaults to the same
-account and can also show all visible accounts.
+account and can also show all visible accounts. Before an account is selected,
+the calendar shows all visible accounts and labels that scope.
+
+The Shared page keeps member funding and the selected period available when budget lines fail to load.
+Retry the budget details to restore the shared spending total.
+
+Upcoming totals and the forecast calendar show schedule loading errors with a retry option.
+A successfully loaded empty schedule shows zero cash flow.
 
 Budget starts with **All**, combining the visible plans for the selected period.
 The section tables show planned spending and income alongside their actual totals.

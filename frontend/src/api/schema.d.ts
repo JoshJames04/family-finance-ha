@@ -3214,6 +3214,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/categorisation/classifier/quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Classifier Quality */
+        get: operations["classifier_quality_api_v1_categorisation_classifier_quality_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/categorisation/rules": {
         parameters: {
             query?: never;
@@ -3853,7 +3870,7 @@ export interface paths {
         /**
          * Get Estimate
          * @description Estimated cost over an inclusive window (default: current
-         *     month-to-date). Priced per-day under the effective tariff so a
+         *     month-to-date, maximum 731 days). Priced per-day under the effective tariff so a
          *     mid-window rate change splits naturally.
          */
         get: operations["get_estimate_api_v1_energy_estimate_get"];
@@ -4967,6 +4984,19 @@ export interface components {
             parent_id?: number | null;
             /** Archived */
             archived?: boolean | null;
+        };
+        /** ClassifierQualityOut */
+        ClassifierQualityOut: {
+            /** Cohorts */
+            cohorts: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /** Validated Category Ids */
+            validated_category_ids: number[];
+            /** Auto Apply Opted In */
+            auto_apply_opted_in: boolean;
         };
         /** CommitmentIn */
         CommitmentIn: {
@@ -10131,6 +10161,7 @@ export interface operations {
                 account_id?: number | null;
                 category_id?: number | null;
                 uncategorised?: boolean;
+                category_review?: boolean;
                 owner_profile_id?: number | null;
                 shared_only?: boolean;
                 budget_side?: ("expense" | "income") | null;
@@ -10282,7 +10313,9 @@ export interface operations {
     };
     patch_transaction_api_v1_transactions__txn_id__patch: {
         parameters: {
-            query?: never;
+            query?: {
+                category_review?: boolean;
+            };
             header?: {
                 "x-household-id"?: number | null;
                 "x-actor-id"?: string | null;
@@ -16507,6 +16540,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayslipOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    classifier_quality_api_v1_categorisation_classifier_quality_get: {
+        parameters: {
+            query: {
+                account_id: number;
+            };
+            header?: {
+                "x-profile-id"?: number | null;
+                "x-household-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassifierQualityOut"];
                 };
             };
             /** @description Validation Error */
