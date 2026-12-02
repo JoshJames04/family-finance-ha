@@ -79,18 +79,22 @@ def upsert_reading(body: schemas.EnergyReadingIn,
                    household: HouseholdDep, session: SessionDep,
                    actor: ActorDep) -> EnergyReading:
     """A linked HA source may revise its own days. Manual entries take priority."""
-    if body.meter_entity is not None and (
-        body.source != "ha_statistics"
-        or session.scalar(select(EnergyConfig.meter_entity).where(
-            EnergyConfig.household_id == household.id)) != body.meter_entity
-    ):
-        raise HTTPException(409, "the Home Assistant meter selection changed")
+    meter = None
+    if body.source == "ha_statistics":
+        # Older integrations omit the ID. Use their configured meter during
+        # the add-on/integration upgrade window so later corrections still work.
+        meter = session.scalar(select(EnergyConfig.meter_entity).where(
+            EnergyConfig.household_id == household.id))
+        if body.meter_entity is not None and body.meter_entity != meter:
+            raise HTTPException(409, "the Home Assistant meter selection changed")
+    elif body.meter_entity is not None:
+        raise HTTPException(422, "only Home Assistant readings can include a meter")
     r = session.execute(
         select(EnergyReading).where(
             EnergyReading.household_id == household.id,
             EnergyReading.date == body.date)).scalar_one_or_none()
     if r is not None and body.source == "ha_statistics" and (
-        r.source != "ha_statistics" or r.meter_entity != body.meter_entity
+        r.source != "ha_statistics" or r.meter_entity != meter
     ):
         return r
     changed = r is None or r.wh != body.wh or r.source != body.source
@@ -99,12 +103,12 @@ def upsert_reading(body: schemas.EnergyReadingIn,
     financial_events.evaluate_energy(session, household.id)
     if r is None:
         r = EnergyReading(household_id=household.id, date=body.date,
-                          wh=body.wh, source=body.source, meter_entity=body.meter_entity)
+                          wh=body.wh, source=body.source, meter_entity=meter)
         session.add(r)
     else:
         r.wh = body.wh
         r.source = body.source
-        r.meter_entity = body.meter_entity
+        r.meter_entity = meter
     session.flush()
     emit(session, household.id, actor, "upsert", "energy_reading", r.id,
          {"date": str(r.date), "source": r.source})

@@ -171,7 +171,10 @@ def test_actual_adapter_discovers_and_ingests_energy_through_service_routes(tmp_
         meter = "sensor.grid_import"
         assert asyncio.run(adapter.async_discover_energy("ready", meter))["meter_entity"] == meter
         day = date.today() - timedelta(days=1)
+        legacy = asyncio.run(adapter.async_record_energy(day, 1200))
+        assert legacy["meter_entity"] == meter
         first = asyncio.run(adapter.async_record_energy(day, 1250, meter))
+        assert (first["id"], first["wh"]) == (legacy["id"], 1250)
         repeat = asyncio.run(adapter.async_record_energy(day, 1250, meter))
         assert first == repeat
         corrected = asyncio.run(adapter.async_record_energy(day, 1400, meter))

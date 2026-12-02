@@ -17,7 +17,8 @@ from app.persistence.migrate import (
 MERGED_HEAD = "0075_merge_seasonal_payroll"
 PROPOSALS_HEAD = "0078_shared_contribution_proposals"
 ALTERNATE_EVIDENCE = "0079_alternate_contribution_evidence"
-CURRENT_HEAD = "0080_classifier_origin"
+CLASSIFIER = "0080_classifier_origin"
+CURRENT_HEAD = "0081_energy_meter_link"
 SEASONAL = "0071_seasonal_event_date"
 BONUSES = "0074_employer_bonuses"
 
@@ -27,7 +28,8 @@ def test_migration_history_has_one_head_and_keeps_existing_parents(tmp_path):
     assert script.get_heads() == [CURRENT_HEAD]
     assert script.get_revision(PROPOSALS_HEAD).down_revision == MERGED_HEAD
     assert script.get_revision(ALTERNATE_EVIDENCE).down_revision == PROPOSALS_HEAD
-    assert script.get_revision(CURRENT_HEAD).down_revision == ALTERNATE_EVIDENCE
+    assert script.get_revision(CLASSIFIER).down_revision == ALTERNATE_EVIDENCE
+    assert script.get_revision(CURRENT_HEAD).down_revision == CLASSIFIER
     assert script.get_revision(SEASONAL).down_revision == "0070_transfer_confirmation_history"
     assert script.get_revision(BONUSES).down_revision == "0073_payroll_verified_inputs"
     assert set(script.get_revision(MERGED_HEAD).down_revision) == {SEASONAL, BONUSES}
