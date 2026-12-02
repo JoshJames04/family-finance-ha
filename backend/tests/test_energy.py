@@ -220,6 +220,9 @@ def test_discovery_links_without_replacing_a_manual_reading(tmp_path, monkeypatc
         assert imported.status_code == 201
         assert imported.json()["wh"] == 1200
         assert client.patch(config, headers=user, json={"mode": "off"}).status_code == 200
+        legacy = client.put(config, headers=user, json={"budget_category_id": None})
+        assert legacy.status_code == 200
+        assert legacy.json()["auto_link"] is False
         response = client.post(discovery, headers=service, json=candidate)
         assert response.json()["meter_entity"] is None
         assert client.patch(config, headers=service, json={"mode": "automatic"}).status_code == 403

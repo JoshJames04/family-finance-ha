@@ -160,15 +160,13 @@ def put_config(body: schemas.EnergyConfigIn,
             EnergyConfig.household_id == household.id)
     ).scalar_one_or_none()
     if cfg is None:
-        cfg = EnergyConfig(household_id=household.id,
-                           meter_entity=body.meter_entity,
-                           budget_category_id=body.budget_category_id,
-                           auto_link=body.meter_entity is None)
+        cfg = EnergyConfig(household_id=household.id)
         session.add(cfg)
-    else:
+    cfg.budget_category_id = body.budget_category_id
+    if "meter_entity" in body.model_fields_set:
         cfg.meter_entity = body.meter_entity
-        cfg.budget_category_id = body.budget_category_id
-        cfg.auto_link = body.meter_entity is None
+        # An explicit legacy clear remains off until automatic mode is selected.
+        cfg.auto_link = False
         cfg.discovery_status = None
     session.flush()
     emit(session, household.id, actor, "upsert", "energy_config", cfg.id,
