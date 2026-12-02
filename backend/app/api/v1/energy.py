@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from datetime import date as date_t
 
-from fastapi import APIRouter, HTTPException, Response
-from sqlalchemy import select
+from fastapi import APIRouter, HTTPException, Request, Response
+from sqlalchemy import or_, select, update
+from sqlalchemy.dialects.sqlite import insert
 
 from app.api import schemas
 from app.api.audit import emit
@@ -77,21 +78,33 @@ def list_readings(
 def upsert_reading(body: schemas.EnergyReadingIn,
                    household: HouseholdDep, session: SessionDep,
                    actor: ActorDep) -> EnergyReading:
-    """Idempotent per-day ingest — the HA statistics feed or a manual
-    entry can re-post the same day safely; last write wins."""
-    financial_events.evaluate_energy(session, household.id)
+    """A linked HA source may revise its own days. Manual entries take priority."""
+    if body.meter_entity is not None and (
+        body.source != "ha_statistics"
+        or session.scalar(select(EnergyConfig.meter_entity).where(
+            EnergyConfig.household_id == household.id)) != body.meter_entity
+    ):
+        raise HTTPException(409, "the Home Assistant meter selection changed")
     r = session.execute(
         select(EnergyReading).where(
             EnergyReading.household_id == household.id,
             EnergyReading.date == body.date)).scalar_one_or_none()
+    if r is not None and body.source == "ha_statistics" and (
+        r.source != "ha_statistics" or r.meter_entity != body.meter_entity
+    ):
+        return r
     changed = r is None or r.wh != body.wh or r.source != body.source
+    if not changed and r is not None:
+        return r
+    financial_events.evaluate_energy(session, household.id)
     if r is None:
         r = EnergyReading(household_id=household.id, date=body.date,
-                          wh=body.wh, source=body.source)
+                          wh=body.wh, source=body.source, meter_entity=body.meter_entity)
         session.add(r)
     else:
         r.wh = body.wh
         r.source = body.source
+        r.meter_entity = body.meter_entity
     session.flush()
     emit(session, household.id, actor, "upsert", "energy_reading", r.id,
          {"date": str(r.date), "source": r.source})
@@ -129,9 +142,8 @@ def get_config(household: HouseholdDep,
         select(EnergyConfig).where(
             EnergyConfig.household_id == household.id)
     ).scalar_one_or_none()
-    return schemas.EnergyConfigOut(
-        meter_entity=cfg.meter_entity if cfg else None,
-        budget_category_id=cfg.budget_category_id if cfg else None)
+    return (schemas.EnergyConfigOut.model_validate(cfg) if cfg else
+            schemas.EnergyConfigOut(meter_entity=None, budget_category_id=None))
 
 
 @router.put("/config", response_model=schemas.EnergyConfigOut)
@@ -146,16 +158,67 @@ def put_config(body: schemas.EnergyConfigIn,
     if cfg is None:
         cfg = EnergyConfig(household_id=household.id,
                            meter_entity=body.meter_entity,
-                           budget_category_id=body.budget_category_id)
+                           budget_category_id=body.budget_category_id,
+                           auto_link=body.meter_entity is None)
         session.add(cfg)
     else:
         cfg.meter_entity = body.meter_entity
         cfg.budget_category_id = body.budget_category_id
+        cfg.auto_link = body.meter_entity is None
+        cfg.discovery_status = None
     session.flush()
     emit(session, household.id, actor, "upsert", "energy_config", cfg.id,
          {"meter_entity": cfg.meter_entity})
     financial_events.evaluate_energy(session, household.id)
     return cfg
+
+
+@router.patch("/config", response_model=schemas.EnergyConfigOut)
+def patch_meter(
+    body: schemas.EnergyMeterPatch, household: HouseholdDep, session: SessionDep,
+    actor: ActorDep, profile: ProfileDep,
+) -> schemas.EnergyConfigOut:
+    if not rbac.write_allowed(None, profile):
+        raise HTTPException(403, "role cannot manage the energy meter")
+    values = dict(meter_entity=body.meter_entity, auto_link=body.mode == "automatic",
+                  discovery_status=None)
+    financial_events.evaluate_energy(session, household.id)
+    stmt = insert(EnergyConfig).values(household_id=household.id, **values)
+    config_id = session.execute(stmt.on_conflict_do_update(
+        index_elements=[EnergyConfig.household_id], set_=values)
+        .returning(EnergyConfig.id)).scalar_one()
+    emit(session, household.id, actor, "upsert", "energy_config", config_id,
+         {"meter_entity": body.meter_entity, "mode": body.mode})
+    financial_events.evaluate_energy(session, household.id)
+    return get_config(household, session)
+
+
+@router.post("/config/discovery", response_model=schemas.EnergyConfigOut)
+def discover_meter(
+    body: schemas.EnergyDiscoveryIn, request: Request, household: HouseholdDep,
+    session: SessionDep, actor: ActorDep,
+) -> schemas.EnergyConfigOut:
+    if not getattr(request.state, "service_authenticated", False):
+        raise HTTPException(403, "Home Assistant service authentication required")
+    if body.checked_meter is not None:
+        session.execute(update(EnergyConfig).where(
+            EnergyConfig.household_id == household.id,
+            EnergyConfig.meter_entity == body.checked_meter,
+            EnergyConfig.discovery_status.is_distinct_from(body.status),
+        ).values(discovery_status=body.status))
+        return get_config(household, session)
+    values = dict(meter_entity=body.meter_entity, discovery_status=body.status)
+    stmt = insert(EnergyConfig).values(household_id=household.id, **values)
+    config_id = session.scalar(stmt.on_conflict_do_update(
+        index_elements=[EnergyConfig.household_id], set_=values,
+        where=EnergyConfig.auto_link.is_(True) & EnergyConfig.meter_entity.is_(None)
+        & or_(EnergyConfig.discovery_status.is_distinct_from(body.status),
+              EnergyConfig.meter_entity.is_distinct_from(body.meter_entity)),
+    ).returning(EnergyConfig.id))
+    if config_id is not None and body.meter_entity is not None:
+        emit(session, household.id, actor, "upsert", "energy_config", config_id,
+             {"meter_entity": body.meter_entity, "mode": "automatic"})
+    return get_config(household, session)
 
 
 @router.get("/report", response_model=schemas.EnergyMonthReportOut)

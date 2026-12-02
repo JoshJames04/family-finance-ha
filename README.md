@@ -96,7 +96,7 @@ tax corrections, loan attribution, and seasonal actual versus committed budgets.
   the signed-in member's current salary payment account. Missing or ambiguous
   salary destinations prompt for an account instead of guessing.
 
-Manual energy entries represent the kWh consumed on the selected day. Goal progress and energy panels show a retry when a read fails. Subscription summary figures cover active services across both register tabs.
+With the Family Finance integration, Energy automatically links a single Home Assistant grid import meter. Use **Energy → Manage meter** to pick a source or turn imports off. Manual energy entries represent the kWh consumed on the selected day. Goal progress and energy panels show a retry when a read fails. Subscription summary figures cover active services across both register tabs.
 
 ## Architecture at a glance
 

@@ -552,19 +552,29 @@ inspect the trace.
 
 ## Configured energy-statistics ingestion
 
-Set the meter entity in the app's Energy configuration. With HA recorder enabled,
-the integration requests daily recorder `change` statistics in **Wh**, ending at
+With a single grid import source in the Home Assistant Energy dashboard, the
+Family Finance integration automatically links that source on its next successful
+poll. Both the add-on and the Family Finance integration need the meter-linking
+update. Automatic linking uses the existing Family Finance service token. Existing meter choices stay in place. In Family Finance, open **Energy →
+Manage meter** to choose a source by its Recorder statistic ID, return to automatic
+discovery, or turn imports off. If several grid sources are configured, select one
+explicitly. The app displays imported usage before you enter a tariff.
+
+With HA Recorder enabled, the integration requests hourly `change` statistics in
+**Wh**, ending at
 the current HA local midnight, for a bounded seven-completed-day rolling window.
 Recorder handles total-increasing meter resets and unit conversion. The integration
 never subtracts raw cumulative states or invents consumption from a missing sample.
 
-Only rows spanning a complete HA local day, including 23/25-hour DST days, with a
-finite nonnegative change are eligible. Missing, negative, non-finite or partial
+A day is imported only when Recorder has a baseline before local midnight and
+finite nonnegative changes for all elapsed hours, including 23/25-hour DST
+days. Missing, negative, non-finite or partial
 rows are skipped. Known zero consumption is a valid reading. Changed daily values
 are posted to `/api/v1/energy/readings` with source `ha_statistics`; the app upserts
-by household/date, so reload retries cannot duplicate a day. Unchanged values are
-suppressed within a coordinator session. Corrected recorder history is picked up
-within the rolling window. Supplier bills remain actual ledger transactions;
+by household/date, so reload retries cannot duplicate a day. A linked meter
+can update its own imported days. Existing manual entries or imports from another
+meter keep their values. Corrected statistics are picked up within the rolling
+window. Supplier bills remain actual ledger transactions;
 energy costs from these readings and tariffs remain estimates.
 The energy estimate API returns daily costs for up to 731 inclusive calendar days
 per request. Longer ranges return HTTP 409. Split longer reports into windows.

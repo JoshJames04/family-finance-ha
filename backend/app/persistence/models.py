@@ -2270,6 +2270,7 @@ class EnergyReading(Base):
     wh: Mapped[int] = mapped_column(Integer, nullable=False)
     source: Mapped[str] = mapped_column(String(30), nullable=False,
                                         default="manual")
+    meter_entity: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
 
 class EnergyConfig(TimestampMixin, Base):
@@ -2286,6 +2287,9 @@ class EnergyConfig(TimestampMixin, Base):
         String(200), nullable=True)
     budget_category_id: Mapped[int | None] = mapped_column(
         ForeignKey("category.id"), nullable=True)
+
+    auto_link: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="1")
+    discovery_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
 
     budget_category: Mapped[Category | None] = relationship()
 
