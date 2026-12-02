@@ -174,7 +174,9 @@ def test_actual_adapter_discovers_and_ingests_energy_through_service_routes(tmp_
         first = asyncio.run(adapter.async_record_energy(day, 1250, meter))
         repeat = asyncio.run(adapter.async_record_energy(day, 1250, meter))
         assert first == repeat
-        assert client.get(readings, headers=user).json() == [first]
+        corrected = asyncio.run(adapter.async_record_energy(day, 1400, meter))
+        assert (corrected["id"], corrected["wh"]) == (first["id"], 1400)
+        assert client.get(readings, headers=user).json() == [corrected]
 
         manual = "sensor.second_meter"
         response = client.patch(config, headers=user, json={
@@ -186,7 +188,7 @@ def test_actual_adapter_discovers_and_ingests_energy_through_service_routes(tmp_
         assert probe["discovery_status"] == "unsupported_source"
         assert probe["meter_entity"] == manual
         assert asyncio.run(adapter.async_discover_energy("ready", meter))["meter_entity"] == manual
-        assert asyncio.run(adapter.async_record_energy(day, 2100, manual)) == first
+        assert asyncio.run(adapter.async_record_energy(day, 2100, manual)) == corrected
         stale = client.post(readings, headers={"X-Admin-Token": "synthetic-token"}, json={
             "date": day.isoformat(), "wh": 3100, "source": "ha_statistics", "meter_entity": meter,
         })

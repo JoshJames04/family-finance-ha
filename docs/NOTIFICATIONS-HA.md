@@ -573,8 +573,9 @@ rows are skipped. Known zero consumption is a valid reading. Changed daily value
 are posted to `/api/v1/energy/readings` with source `ha_statistics`; the app upserts
 by household/date, so reload retries cannot duplicate a day. A linked meter
 can update its own imported days. Existing manual entries or imports from another
-meter keep their values. Corrected statistics are picked up within the rolling
-window. Supplier bills remain actual ledger transactions;
+meter keep their values. Existing imports retain their original meter where
+the audit history identifies it. Readings with an unknown source stay protected.
+Corrected statistics are picked up within the rolling window. Supplier bills remain actual ledger transactions;
 energy costs from these readings and tariffs remain estimates.
 The energy estimate API returns daily costs for up to 731 inclusive calendar days
 per request. Longer ranges return HTTP 409. Split longer reports into windows.
