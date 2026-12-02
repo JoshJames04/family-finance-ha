@@ -209,15 +209,18 @@ def discover_meter(
             EnergyConfig.discovery_status.is_distinct_from(body.status),
         ).values(discovery_status=body.status))
         return get_config(household, session)
+    previous_meter = session.scalar(select(EnergyConfig.meter_entity).where(
+        EnergyConfig.household_id == household.id))
     values = dict(meter_entity=body.meter_entity, discovery_status=body.status)
     stmt = insert(EnergyConfig).values(household_id=household.id, **values)
     config_id = session.scalar(stmt.on_conflict_do_update(
         index_elements=[EnergyConfig.household_id], set_=values,
-        where=EnergyConfig.auto_link.is_(True) & EnergyConfig.meter_entity.is_(None)
-        & or_(EnergyConfig.discovery_status.is_distinct_from(body.status),
-              EnergyConfig.meter_entity.is_distinct_from(body.meter_entity)),
+        where=EnergyConfig.auto_link.is_(True) & or_(
+            EnergyConfig.discovery_status.is_distinct_from(body.status),
+            EnergyConfig.meter_entity.is_distinct_from(body.meter_entity),
+        ),
     ).returning(EnergyConfig.id))
-    if config_id is not None and body.meter_entity is not None:
+    if config_id is not None and previous_meter != body.meter_entity:
         emit(session, household.id, actor, "upsert", "energy_config", config_id,
              {"meter_entity": body.meter_entity, "mode": "automatic"})
     return get_config(household, session)

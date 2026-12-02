@@ -555,7 +555,8 @@ inspect the trace.
 With a single grid import source in the Home Assistant Energy dashboard, the
 Family Finance integration automatically links that source on its next successful
 poll. Both the add-on and the Family Finance integration need the meter-linking
-update. Automatic linking uses the existing Family Finance service token. Existing meter choices stay in place. In Family Finance, open **Energy →
+update. Automatic mode follows changes to the dashboard source and uses the
+existing Family Finance service token. Explicit meter choices stay in place. In Family Finance, open **Energy →
 Manage meter** to choose a source by its Recorder statistic ID, return to automatic
 discovery, or turn imports off. If several grid sources are configured, select one
 explicitly. The app displays imported usage before you enter a tariff.

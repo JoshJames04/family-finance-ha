@@ -65,12 +65,12 @@ class EnergyStatistics:
         config = await self.client.async_energy_config()
         meter = config.get("meter_entity")
         verified = None
-        if not meter and config.get("auto_link") and self.client.has_service_token:
+        if config.get("auto_link") and self.client.has_service_token:
             status, candidate = await self._discover()
-            if candidate is not None or config.get("discovery_status") != status:
+            verified = candidate
+            if candidate != meter or config.get("discovery_status") != status:
                 config = await self.client.async_discover_energy(status, candidate)
                 meter = config.get("meter_entity")
-                verified = candidate
         if meter != self._meter:
             self._seen.clear()
             self._meter = meter

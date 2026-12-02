@@ -181,6 +181,13 @@ def test_actual_adapter_discovers_and_ingests_energy_through_service_routes(tmp_
         assert (corrected["id"], corrected["wh"]) == (first["id"], 1400)
         assert client.get(readings, headers=user).json() == [corrected]
 
+        changed = asyncio.run(adapter.async_discover_energy("ready", "sensor.replacement"))
+        assert changed["meter_entity"] == "sensor.replacement"
+        removed = asyncio.run(adapter.async_discover_energy("no_source"))
+        assert removed["meter_entity"] is None
+        assert removed["auto_link"]
+        assert asyncio.run(adapter.async_discover_energy("ready", meter))["meter_entity"] == meter
+
         manual = "sensor.second_meter"
         response = client.patch(config, headers=user, json={
             "mode": "manual", "meter_entity": manual,

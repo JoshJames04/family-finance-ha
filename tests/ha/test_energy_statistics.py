@@ -70,14 +70,17 @@ def test_completed_dst_day_accepts_elapsed_hours(month, day, hours):
                                         begin, end)) == []
 
 
-@pytest.mark.parametrize("legacy_grid", [True, False])
-async def test_unlinked_upgrade_discovers_dashboard_grid_and_imports_completed_day(hass, legacy_grid):
+@pytest.mark.parametrize(("legacy_grid", "previous_meter"), [
+    (True, None), (False, None), (False, "sensor.previous_grid"),
+])
+async def test_automatic_mode_imports_from_the_current_grid(hass, legacy_grid, previous_meter):
     hass.config.components.update({"energy", "recorder"})
     end = dt_util.start_of_local_day(dt_util.now())
     begin = dt_util.start_of_local_day(end - timedelta(days=1))
     meter = "sensor.grid_import"
     client = Mock()
-    client.async_energy_config = AsyncMock(return_value={"meter_entity": None, "auto_link": True})
+    client.async_energy_config = AsyncMock(
+        return_value={"meter_entity": previous_meter, "auto_link": True})
     client.async_discover_energy = AsyncMock(return_value={"meter_entity": meter, "auto_link": True})
     client.async_record_energy = AsyncMock()
     manager = Mock(data={"energy_sources": [
@@ -167,7 +170,7 @@ async def test_meter_switch_cancels_stale_poll_without_failing_coordinator(hass)
     begin = dt_util.start_of_local_day(end - timedelta(days=1))
     client = Mock()
     client.async_energy_config = AsyncMock(
-        return_value={"meter_entity": "sensor.grid", "auto_link": True, "discovery_status": "ready"})
+        return_value={"meter_entity": "sensor.grid", "auto_link": False, "discovery_status": "ready"})
     client.async_record_energy = AsyncMock(side_effect=FamilyFinanceError("HTTP 409", status=409))
     recorder = Mock(async_add_executor_job=AsyncMock(side_effect=[
         {"sensor.grid": (1, {"has_sum": True, "unit_of_measurement": "kWh"})},
