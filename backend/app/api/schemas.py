@@ -6,7 +6,7 @@ import json
 from datetime import date, datetime
 from datetime import date as date_t
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     BaseModel,
@@ -2137,6 +2137,7 @@ class EnergyReadingIn(BaseModel):
     date: date_t
     wh: int = Field(ge=0)
     source: str = Field(default="manual", max_length=30)
+    meter_entity: str | None = Field(default=None, max_length=200)
 
 
 class EnergyReadingOut(BaseModel):
@@ -2145,6 +2146,7 @@ class EnergyReadingOut(BaseModel):
     date: date_t
     wh: int
     source: str
+    meter_entity: str | None = None
 
 
 class EnergyDayOut(BaseModel):
@@ -2174,10 +2176,45 @@ class EnergyConfigIn(BaseModel):
     budget_category_id: int | None = None
 
 
+EnergyStatisticId = Annotated[str, Field(
+    max_length=200, pattern=r"^[a-z0-9_]+[.:][a-z0-9_]+$")]
+EnergyDiscoveryStatus = Literal["ready", "no_source", "multiple_sources",
+                                "recorder_unavailable", "unsupported_source"]
+
+
+class EnergyMeterPatch(BaseModel):
+    mode: Literal["automatic", "manual", "off"]
+    meter_entity: EnergyStatisticId | None = None
+
+    @model_validator(mode="after")
+    def matching_meter(self) -> Self:
+        if (self.mode == "manual") != (self.meter_entity is not None):
+            raise ValueError("manual mode requires a Recorder statistic ID")
+        return self
+
+
+class EnergyDiscoveryIn(BaseModel):
+    status: EnergyDiscoveryStatus
+    meter_entity: EnergyStatisticId | None = None
+    checked_meter: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def matching_meter(self) -> Self:
+        if self.checked_meter is not None:
+            if (self.meter_entity is not None
+                    or self.status not in {"ready", "unsupported_source", "recorder_unavailable"}):
+                raise ValueError("a linked-meter check can only report meter availability")
+        elif (self.status == "ready") != (self.meter_entity is not None):
+            raise ValueError("only a supported source can be linked")
+        return self
+
+
 class EnergyConfigOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     meter_entity: str | None
     budget_category_id: int | None
+    auto_link: bool = True
+    discovery_status: EnergyDiscoveryStatus | None = None
 
 
 class EnergyMonthReportOut(BaseModel):

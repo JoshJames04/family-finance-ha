@@ -3850,8 +3850,7 @@ export interface paths {
         put?: never;
         /**
          * Upsert Reading
-         * @description Idempotent per-day ingest — the HA statistics feed or a manual
-         *     entry can re-post the same day safely; last write wins.
+         * @description A linked HA source may revise its own days. Manual entries take priority.
          */
         post: operations["upsert_reading_api_v1_energy_readings_post"];
         delete?: never;
@@ -3894,6 +3893,24 @@ export interface paths {
         /** Put Config */
         put: operations["put_config_api_v1_energy_config_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Meter */
+        patch: operations["patch_meter_api_v1_energy_config_patch"];
+        trace?: never;
+    };
+    "/api/v1/energy/config/discovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discover Meter */
+        post: operations["discover_meter_api_v1_energy_config_discovery_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5677,6 +5694,13 @@ export interface components {
             meter_entity: string | null;
             /** Budget Category Id */
             budget_category_id: number | null;
+            /**
+             * Auto Link
+             * @default true
+             */
+            auto_link: boolean;
+            /** Discovery Status */
+            discovery_status?: ("ready" | "no_source" | "multiple_sources" | "recorder_unavailable" | "unsupported_source") | null;
         };
         /** EnergyDayOut */
         EnergyDayOut: {
@@ -5693,6 +5717,18 @@ export interface components {
             standing_pence: number;
             /** Tariff Id */
             tariff_id: number;
+        };
+        /** EnergyDiscoveryIn */
+        EnergyDiscoveryIn: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "no_source" | "multiple_sources" | "recorder_unavailable" | "unsupported_source";
+            /** Meter Entity */
+            meter_entity?: string | null;
+            /** Checked Meter */
+            checked_meter?: string | null;
         };
         /**
          * EnergyEstimateOut
@@ -5726,6 +5762,16 @@ export interface components {
             total_pence: number;
             /** Missing Days */
             missing_days: number;
+        };
+        /** EnergyMeterPatch */
+        EnergyMeterPatch: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "automatic" | "manual" | "off";
+            /** Meter Entity */
+            meter_entity?: string | null;
         };
         /**
          * EnergyMonthReportOut
@@ -5790,6 +5836,8 @@ export interface components {
              * @default manual
              */
             source: string;
+            /** Meter Entity */
+            meter_entity?: string | null;
         };
         /** EnergyReadingOut */
         EnergyReadingOut: {
@@ -5804,6 +5852,8 @@ export interface components {
             wh: number;
             /** Source */
             source: string;
+            /** Meter Entity */
+            meter_entity?: string | null;
         };
         /**
          * EnergyTariffIn
@@ -18043,6 +18093,79 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["EnergyConfigIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyConfigOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_meter_api_v1_energy_config_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-actor-id"?: string | null;
+                "x-profile-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnergyMeterPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyConfigOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discover_meter_api_v1_energy_config_discovery_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-actor-id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnergyDiscoveryIn"];
             };
         };
         responses: {
