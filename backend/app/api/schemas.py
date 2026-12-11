@@ -6,7 +6,7 @@ import json
 from datetime import date, datetime
 from datetime import date as date_t
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     BaseModel,
@@ -242,6 +242,12 @@ class BulkTransactionOp(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=500)
     category_id: int | None = None
     status: TransactionStatus | None = None
+
+
+class ClassifierQualityOut(BaseModel):
+    cohorts: dict[str, dict[str, int]]
+    validated_category_ids: list[int]
+    auto_apply_opted_in: bool
 
 
 class BulkResult(BaseModel):
@@ -1147,18 +1153,68 @@ class TransferRulePatch(BaseModel):
     active: bool | None = None
 
 
+class BillsSpaceMovement(BaseModel):
+    date: date
+    label: str
+    pence: int
+
+
+class BillsSpaceFunding(BaseModel):
+    balance_pence: int
+    buffer_pence: int
+    through: date
+    next_top_up: date | None
+    standing_rule_id: int | None
+    standing_pence: int | None
+    funding_parent_id: int | None
+    first_shortfall: date | None
+    top_up_pence: int
+    movements: list[BillsSpaceMovement]
+
+
+class BillsSpaceStandingTopUpIn(BaseModel):
+    rule_id: int
+    amount_pence: int = Field(gt=0, le=100_000_000)
+
+
+class BillsSpaceTopUpIn(BaseModel):
+    source_account_id: int
+    buffer_pence: int = Field(ge=0, le=100_000_000)
+    through: date | None = None
+    amount_pence: int = Field(gt=0)
+
+
 class SharedSplitShare(BaseModel):
+    on_member_payday: bool = False
     profile_id: int
     source_account_id: int | None = None
     rule_id: int | None = None
     day_of_month: int | None = Field(default=None, ge=1, le=31)
     pence: int = Field(ge=0)
+    percentage_bps: int | None = Field(default=None, ge=0, le=10000)
+
+
+class SharedSplitPolicy(BaseModel):
+    mode: Literal["amount", "equal", "percent", "fixed_remainder"]
+    member_ids: list[int] = Field(default_factory=list)
+    remainder_profile_id: int | None = None
+    percentages: dict[int, int] = Field(default_factory=dict)
+    fixed_pence: dict[int, int] = Field(default_factory=dict)
+    approval: Literal["contributor", "delegated", "automatic"] | None = None
+    approver_profile_id: int | None = None
+    alternate_account_ids: list[int] | None = Field(default=None, max_length=50)
+
+
+class SharedSplitSetup(BaseModel):
+    policy: SharedSplitPolicy | None
+    next_paydays: dict[int, date]
 
 
 class SharedSplitIn(BaseModel):
     account_id: int
     target_pence: int = Field(gt=0)
-    shares: list[SharedSplitShare] = Field(min_length=1)
+    shares: list[SharedSplitShare] = Field(min_length=1, max_length=100)
+    policy: SharedSplitPolicy | None = None
 
 
 class TransferRuleOut(BaseModel):
@@ -2081,6 +2137,7 @@ class EnergyReadingIn(BaseModel):
     date: date_t
     wh: int = Field(ge=0)
     source: str = Field(default="manual", max_length=30)
+    meter_entity: str | None = Field(default=None, max_length=200)
 
 
 class EnergyReadingOut(BaseModel):
@@ -2089,6 +2146,7 @@ class EnergyReadingOut(BaseModel):
     date: date_t
     wh: int
     source: str
+    meter_entity: str | None = None
 
 
 class EnergyDayOut(BaseModel):
@@ -2118,10 +2176,45 @@ class EnergyConfigIn(BaseModel):
     budget_category_id: int | None = None
 
 
+EnergyStatisticId = Annotated[str, Field(
+    max_length=200, pattern=r"^[a-z0-9_]+[.:][a-z0-9_]+$")]
+EnergyDiscoveryStatus = Literal["ready", "no_source", "multiple_sources",
+                                "recorder_unavailable", "unsupported_source"]
+
+
+class EnergyMeterPatch(BaseModel):
+    mode: Literal["automatic", "manual", "off"]
+    meter_entity: EnergyStatisticId | None = None
+
+    @model_validator(mode="after")
+    def matching_meter(self) -> Self:
+        if (self.mode == "manual") != (self.meter_entity is not None):
+            raise ValueError("manual mode requires a Recorder statistic ID")
+        return self
+
+
+class EnergyDiscoveryIn(BaseModel):
+    status: EnergyDiscoveryStatus
+    meter_entity: EnergyStatisticId | None = None
+    checked_meter: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def matching_meter(self) -> Self:
+        if self.checked_meter is not None:
+            if (self.meter_entity is not None
+                    or self.status not in {"ready", "unsupported_source", "recorder_unavailable"}):
+                raise ValueError("a linked-meter check can only report meter availability")
+        elif (self.status == "ready") != (self.meter_entity is not None):
+            raise ValueError("only a supported source can be linked")
+        return self
+
+
 class EnergyConfigOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     meter_entity: str | None
     budget_category_id: int | None
+    auto_link: bool = True
+    discovery_status: EnergyDiscoveryStatus | None = None
 
 
 class EnergyMonthReportOut(BaseModel):

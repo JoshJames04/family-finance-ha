@@ -243,6 +243,8 @@ class Transaction(TimestampMixin, Base):
         ForeignKey("transaction.id"), nullable=True, index=True)
     suggested_category_id: Mapped[int | None] = mapped_column(
         ForeignKey("category.id"), nullable=True)
+    classifier_suggestion: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("0"))
     # Provider-supplied classification verbatim (e.g. Starling's
     # spendingCategory) — retained for audit/remapping; category_id
     # carries the household-resolved result.
@@ -1195,6 +1197,8 @@ class ExpectedMatch(Base):
     transaction_id: Mapped[int] = mapped_column(
         ForeignKey("transaction.id"), nullable=False, index=True)
     matched_pence: Mapped[int] = mapped_column(Integer, nullable=False)
+    alternate_destination: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("0"), nullable=False)
     manual: Mapped[bool] = mapped_column(Boolean, default=False,
                                          nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -1686,6 +1690,18 @@ class MonthlyAggregate(TimestampMixin, Base):
                                                  nullable=False)
 
 
+class SharedContributionProposal(Base):
+    __tablename__ = "shared_contribution_proposal"
+    __table_args__ = (Index("ix_shared_contribution_proposal_scope", "household_id", "account_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    household_id: Mapped[int] = mapped_column(ForeignKey("household.id"), nullable=False)
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("account.id", ondelete="CASCADE"), nullable=False)
+    effective_date: Mapped[date] = mapped_column(Date, nullable=False)
+    data: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False)
+
+
 class NotificationKind(enum.StrEnum):
     """Trigger kinds the rules engine evaluates (issue #116)."""
     spend_above = "spend_above"      # a transaction over threshold_pence
@@ -1703,6 +1719,7 @@ class NotificationKind(enum.StrEnum):
     sync_failure = "sync_failure"
     payroll_variance = "payroll_variance"
     payslip_review = "payslip_review"
+    shared_contribution_change = "shared_contribution_change"
 
 
 class NotificationState(enum.StrEnum):
@@ -2265,6 +2282,7 @@ class EnergyReading(Base):
     wh: Mapped[int] = mapped_column(Integer, nullable=False)
     source: Mapped[str] = mapped_column(String(30), nullable=False,
                                         default="manual")
+    meter_entity: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
 
 class EnergyConfig(TimestampMixin, Base):
@@ -2281,6 +2299,9 @@ class EnergyConfig(TimestampMixin, Base):
         String(200), nullable=True)
     budget_category_id: Mapped[int | None] = mapped_column(
         ForeignKey("category.id"), nullable=True)
+
+    auto_link: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="1")
+    discovery_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
 
     budget_category: Mapped[Category | None] = relationship()
 

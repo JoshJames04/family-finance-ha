@@ -4,17 +4,16 @@
  * navigation and day selection are keyboard/mouse accessible. */
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { Forecast } from "../pages/Forecast";
-import { formatMonth } from "../lib/format";
+import { formatMonth, toISODate } from "../lib/format";
 
-const iso = (d: Date) => d.toISOString().slice(0, 10);
-const today = new Date();
+const today = new Date(2026, 5, 10, 12);
 const plus = (n: number) => {
   const d = new Date(today);
   d.setDate(d.getDate() + n);
-  return iso(d);
+  return toISODate(d);
 };
 
 const PROJECTION = {
@@ -76,7 +75,14 @@ function stubFetch(salaryAccountId: number | null = 7, movements = MOVEMENTS) {
 }
 
 describe("Forecast", () => {
-  afterEach(cleanup);
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(today);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
   it("uses the member's salary account even when another account is first", async () => {
     const fetch = stubFetch();
     render(<MemoryRouter><Forecast /></MemoryRouter>);
@@ -94,6 +100,24 @@ describe("Forecast", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: "Account" }), "3");
     await screen.findByRole("img");
     expect(fetch.mock.calls.some(([url]) => String(url).includes("/accounts/3/projection"))).toBe(true);
+  });
+
+  it("labels the combined calendar before a forecast account is selected", async () => {
+    const date = plus(0);
+    stubFetch(null, [
+      { ...MOVEMENTS[0]!, expected_date: date },
+      { ...MOVEMENTS[1]!, expected_date: date, account_id: 3 },
+    ]);
+    const user = userEvent.setup();
+    render(<MemoryRouter><Forecast /></MemoryRouter>);
+    await screen.findByText("Choose an account to forecast");
+    expect(screen.getByText("Calendar: All accounts")).toBeTruthy();
+    expect(await screen.findByLabelText(`${date} — 2 events`)).toBeTruthy();
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Account" }), "3");
+    expect(await screen.findByLabelText(`${date} — 1 events`)).toBeTruthy();
+    expect(screen.queryByText("Calendar: All accounts")).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Calendar accounts" })).toBeTruthy();
   });
 
   it("renders chart, summary cards and calendar", async () => {

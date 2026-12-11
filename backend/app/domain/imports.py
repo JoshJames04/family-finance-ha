@@ -340,6 +340,12 @@ def commit(session: Session, batch: StatementImport,
             skipped += 1
         else:
             inserted += 1
+    if inserted and session.info.get("local_category_suggestions"):
+        from app.domain import categorise
+        ids = list(session.scalars(select(Transaction.id).where(
+            Transaction.statement_import_id == batch.id,
+            Transaction.account_id == batch.account_id)))
+        categorise.apply_rules(session, batch.household_id, transaction_ids=ids)
     return inserted, skipped
 
 
