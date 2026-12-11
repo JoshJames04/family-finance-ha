@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+## 1.6.0
+
+### Added
+
+- Build Home Assistant automations for all or selected bills, accounts and goals.
+  Banking and threshold blueprints support visual setup and avoid duplicate
+  notifications on reload (#432, #441, #522, #524).
+- Enter a percentage uplift when adding an employer salary revision (#560).
+- Get optional on-device category suggestions from confirmed transactions.
+  Automatic application requires per-account opt-in and measured accuracy (#575).
+
+### Fixed
+
+- Limit daily energy estimates to 731 days (#674).
+- Stabilise forecast calendar tests across month boundaries (#671).
+
+## 1.5.7
+
+- Guide Shared contributions from the budget, using each member's pay cycle and
+  showing the next payment separately (#627, #628, #656).
+- Ask for approval before changing agreed contributions, with automatic or
+  delegated approval available in household settings (#657).
+- Count eligible direct payments once and estimate bills-account top-ups from
+  upcoming bills, available funds and a chosen buffer (#658, #659).
+- Filter Bills and Subscriptions by payment account within All, Mine or Shared
+  (#661).
+
 ## 1.5.6
 
 - Exclude archived accounts from actionable bills, forecasts and reconciliation.

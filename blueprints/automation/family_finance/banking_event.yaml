@@ -1,0 +1,85 @@
+blueprint:
+  name: Family Finance banking event
+  description: Run actions for a committed banking event in one Family Finance household.
+  domain: automation
+  input:
+    household:
+      name: Family Finance household connection
+      selector:
+        config_entry:
+          integration: family_finance
+    banking_event:
+      name: Banking event
+      default: transaction.imported
+      selector:
+        select:
+          options:
+            - transaction.imported
+            - transaction.settled
+            - transaction.review_required
+            - transaction.reconciled
+            - transaction.refund_linked
+            - transaction.transfer_linked
+            - account.balance_changed
+            - connection.revoked
+            - connection.disconnected
+    accounts:
+      name: Account balance sensors
+      description: Leave empty for all permitted accounts, or pick one or more opted-in account balance sensors. Filtering transaction events by account requires Detailed event data.
+      default: []
+      selector:
+        entity:
+          filter:
+            integration: family_finance
+            domain: sensor
+            device_class: monetary
+          multiple: true
+    expenses_only:
+      name: Only expenses above a threshold
+      description: Requires a transaction event and Detailed event data.
+      default: false
+      selector:
+        boolean: {}
+    amount:
+      name: Expense threshold
+      default: 50
+      selector:
+        number:
+          min: 0
+          max: 100000000
+          step: 0.01
+          mode: box
+          unit_of_measurement: GBP
+    actions:
+      name: Actions
+      selector:
+        action: {}
+triggers:
+  - trigger: event
+    event_type: family_finance_banking_event
+    event_data:
+      config_entry_id: !input household
+      event_type: !input banking_event
+variables:
+  accounts: !input accounts
+  expenses_only: !input expenses_only
+  amount: !input amount
+conditions:
+  - condition: template
+    value_template: >-
+      {% set row = trigger.event.data %}
+      {% set account = row.entity_id if row.entity_kind == 'account' else row.get('account_id') %}
+      {% set selected = namespace(match=false) %}
+      {% for sensor in accounts %}
+        {% if account is not none and config_entry_id(sensor) == row.config_entry_id
+              and has_value(sensor) and state_attr(sensor, 'family_finance_account_id') == account | string %}
+          {% set selected.match = true %}
+        {% endif %}
+      {% endfor %}
+      {{ (not accounts or selected.match) and
+          (not expenses_only or
+           (row.entity_kind == 'transaction' and row.get('amount_pence') is integer
+            and row.amount_pence < -((amount | float * 100) | round | int))) }}
+actions: !input actions
+mode: queued
+max: 1000

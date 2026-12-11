@@ -1,7 +1,7 @@
 /** Energy: this-month cost report (unit + standing + projection vs
  * budget), a daily-use chart built from meter readings, tariff history
  * and add-reading / add-tariff flows. */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -16,7 +16,7 @@ import { Badge } from "../components/Badge";
 import { Money } from "../components/Money";
 import { Button } from "../components/Button";
 import { Dialog } from "../components/Dialog";
-import { Field, Input } from "../components/Field";
+import { Field, Input, Select } from "../components/Field";
 import { PageHeader, Stat } from "../components/Display";
 import { EmptyState, ErrorState, Skeleton } from "../components/Feedback";
 import {
@@ -25,38 +25,80 @@ import {
 } from "../lib/format";
 
 type Tariff = components["schemas"]["EnergyTariffOut"];
+type EnergyConfig = components["schemas"]["EnergyConfigOut"];
+type MeterMode = components["schemas"]["EnergyMeterPatch"]["mode"];
+
+const discoveryMessages = {
+  ready: "Waiting for the Home Assistant integration to discover your meter.",
+  no_source: "Choose a grid consumption meter in the Home Assistant Energy dashboard.",
+  multiple_sources: "Home Assistant has multiple grid consumption sources. Select your preferred meter.",
+  recorder_unavailable: "Enable Recorder in Home Assistant to import electricity readings.",
+  unsupported_source: "Check the meter ID and its long-term electricity statistics in Home Assistant.",
+};
 
 export function Energy() {
   const ready = useReady();
   const [rev, setRev] = useState(0);
   const [addingReading, setAddingReading] = useState(false);
   const [addingTariff, setAddingTariff] = useState(false);
+  const [managingMeter, setManagingMeter] = useState(false);
   const config = useApi(() => api.get("/api/v1/energy/config"), ready, [rev]);
   const tariffs = useApi(() => api.get("/api/v1/energy/tariffs"), ready, [rev]);
   const readings = useApi(() => api.get("/api/v1/energy/readings"), ready, [rev]);
-  // Report/estimate 409 while nothing is set up — only fetch them once
-  // there's a meter entity, a tariff or at least one reading.
-  const configured = config.data?.meter_entity != null
-    || (tariffs.data?.length ?? 0) > 0
-    || (readings.data?.length ?? 0) > 0;
-  const setupKnown = config.data != null && tariffs.data != null && readings.data != null;
+  const today = new Date();
+  const firstDay = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29);
+  const startDay = toISODate(firstDay);
+  const endDay = toISODate(today);
+  const firstTariff = tariffs.data?.[0]?.effective_from;
+  const pricedFrom = firstTariff && firstTariff > startDay ? firstTariff : startDay;
+  const monthStart = toISODate(new Date(today.getFullYear(), today.getMonth(), 1));
+  const canPriceMonth = firstTariff != null && firstTariff <= monthStart;
   const report = useApi(
     () => api.get("/api/v1/energy/report"),
-    ready && configured, [rev, configured]);
+    ready && canPriceMonth, [rev, canPriceMonth]);
   const estimate = useApi(
-    () => api.get("/api/v1/energy/estimate", {
-      query: {
-        start: toISODate(new Date(Date.now() - 30 * 86400_000)),
-        end: toISODate(new Date()),
-      },
-    }),
-    ready && configured, [rev, configured]);
+    () => api.get("/api/v1/energy/estimate", { query: { start: pricedFrom, end: endDay } }),
+    ready && firstTariff != null && pricedFrom <= endDay, [rev, firstTariff, pricedFrom, endDay]);
+  const refreshMeter = config.refetch;
+  const refreshReadings = readings.refetch;
+  const refreshReport = report.refetch;
+  const refreshEstimate = estimate.refetch;
+  useEffect(() => {
+    if (!ready || (!config.data?.auto_link && !config.data?.meter_entity)) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      refreshMeter();
+      refreshReadings();
+      refreshReport();
+      refreshEstimate();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [ready, config.data?.auto_link, config.data?.meter_entity, refreshMeter,
+    refreshReadings, refreshReport, refreshEstimate]);
   const refresh = () => setRev((r) => r + 1);
 
-  const days = useMemo(
-    () => (estimate.data?.days ?? []).map((d) => ({ ...d, kwh: d.wh / 1000 })),
-    [estimate.data],
-  );
+  const days = useMemo(() => {
+    const measured = (readings.data ?? []).filter((day) => day.date >= startDay && day.date <= endDay);
+    if (measured.length === 0) return [];
+    const wattHours = new Map(measured.map((day) => [day.date, day.wh]));
+    const estimates = new Map((estimate.data?.days ?? []).map((day) =>
+      [day.date, day.unit_pence + day.standing_pence]));
+    const first = new Date(`${startDay}T12:00:00`);
+    return Array.from({ length: 30 }, (_, offset) => {
+      const date = toISODate(new Date(first.getFullYear(), first.getMonth(), first.getDate() + offset));
+      const wh = wattHours.get(date);
+      return { date, wh, kwh: wh == null ? null : wh / 1000, cost: estimates.get(date) };
+    });
+  }, [estimate.data, readings.data, startDay, endDay]);
+  const latestImport = readings.data?.filter((day) => day.source === "ha_statistics").at(-1);
+  const activeMeter = config.data?.meter_entity;
+  const hasActiveMeterReading = readings.data?.some((day) => day.meter_entity === activeMeter);
+  const linkedMeterIssue = config.data?.discovery_status === "unsupported_source"
+    || config.data?.discovery_status === "recorder_unavailable"
+    ? discoveryMessages[config.data.discovery_status] : null;
+  const meterHint = linkedMeterIssue ?? (readings.data && !hasActiveMeterReading
+    ? "Waiting for a complete day from this meter. Check Home Assistant’s Developer Tools → Statistics if no readings arrive."
+    : null);
   const r = report.data;
 
   return (
@@ -74,14 +116,28 @@ export function Energy() {
 
       {[config, readings, tariffs, report, estimate].map((state, index) =>
         state.error && <ErrorState key={index} message={state.error} onRetry={state.refetch} />)}
-      {setupKnown && !configured && (
-        <div className="mb-4 rounded-xl border border-info/25 bg-info-soft px-4 py-3 text-[13.5px] text-fg">
-          <b className="font-semibold">Set up energy tracking:</b> link your meter entity in Home Assistant or add readings and a tariff manually — the report fills itself in from there.
-        </div>
+      {config.data && (
+        <Panel className="mb-4" title="Home Assistant meter"
+          description="Imports the last seven completed days of electricity use."
+          actions={<Button variant="secondary" onClick={() => setManagingMeter(true)}>Manage meter</Button>}>
+          <p className="wrap-anywhere text-sm text-fg">
+            {config.data.meter_entity
+              ? `${config.data.auto_link ? "Linked automatically" : "Linked manually"} · ${config.data.meter_entity}`
+              : config.data.auto_link === false
+                ? "Automatic import is off."
+                : discoveryMessages[config.data.discovery_status ?? "ready"]}
+          </p>
+          {latestImport && (
+            <p className="mt-1 text-[13px] text-fg-subtle">Latest imported day · {formatSmartDate(latestImport.date)}</p>
+          )}
+          {activeMeter && meterHint && (
+            <p className="mt-1 text-[13px] text-fg-subtle">{meterHint}</p>
+          )}
+        </Panel>
       )}
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {configured && report.loading ? (
+        {canPriceMonth && report.loading ? (
           [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-24 rounded-xl" />)
         ) : r ? (
           <>
@@ -103,11 +159,9 @@ export function Energy() {
 
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <Panel title="Daily use — last 30 days" description="kWh per day from meter readings">
-          {(configured && estimate.loading) || (!setupKnown && !configured && !config.error && !tariffs.error && !readings.error) ? (
-            <Skeleton className="h-64 w-full" />
-          ) : (estimate.error || (!setupKnown && !configured)) && days.length === 0 ? null : days.length === 0 ? (
-            <EmptyState compact icon={Gauge} title="No readings yet"
-              description="Add meter readings to chart daily consumption." />
+          {readings.data == null ? (readings.loading ? <Skeleton className="h-64 w-full" /> : null) : days.length === 0 ? (
+            <EmptyState compact icon={Gauge} title="No readings in the last 30 days"
+              description="Link a meter or add a reading to track daily consumption." />
           ) : (
             <div role="img" aria-label="Daily electricity use over the last 30 days" className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
@@ -123,7 +177,7 @@ export function Energy() {
                       return (
                         <div className="rounded-lg border border-border bg-surface px-3 py-2 text-[12.5px] shadow-lg">
                           <p className="text-fg-subtle">{formatSmartDate(d.date)}</p>
-                          <p className="tnum font-semibold">{formatKwh(d.wh)} · {formatPence(d.unit_pence + d.standing_pence)}</p>
+                          <p className="tnum font-semibold">{formatKwh(d.wh)}{d.cost != null && ` · ${formatPence(d.cost)}`}</p>
                         </div>
                       );
                     }}
@@ -157,9 +211,68 @@ export function Energy() {
         </Panel>
       </div>
 
+      {managingMeter && config.data && (
+        <MeterDialog config={config.data} onClose={() => setManagingMeter(false)} onSaved={refresh} />
+      )}
       <AddReadingDialog open={addingReading} onOpenChange={setAddingReading} onSaved={refresh} />
       <AddTariffDialog open={addingTariff} onOpenChange={setAddingTariff} onSaved={refresh} />
     </div>
+  );
+}
+
+function MeterDialog({ config, onClose, onSaved }: {
+  config: EnergyConfig;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [mode, setMode] = useState<MeterMode>(config.auto_link !== false ? "automatic" : config.meter_entity ? "manual" : "off");
+  const [meter, setMeter] = useState(config.meter_entity ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await api.patch("/api/v1/energy/config", {
+        body: mode === "manual" ? { mode, meter_entity: meter.trim() } : { mode },
+      });
+      onSaved();
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't save the meter.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}
+      title="Manage electricity meter"
+      description="Use the Home Assistant Energy dashboard source, choose a meter, or turn off imports."
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={save} disabled={saving || (mode === "manual" && !meter.trim())}>Save meter</Button>
+        </>
+      }>
+      <div className="space-y-4">
+        <Field label="Meter connection">
+          {(id) => <Select id={id} value={mode} onChange={(event) => setMode(event.target.value as MeterMode)}>
+            <option value="automatic">Use the Home Assistant Energy dashboard</option>
+            <option value="manual">Select a meter manually</option>
+            <option value="off">Off</option>
+          </Select>}
+        </Field>
+        {mode === "manual" && (
+          <Field label="Home Assistant statistic ID" hint="Find the meter ID under Developer Tools → Statistics in Home Assistant.">
+            {(id) => <Input id={id} value={meter} onChange={(event) => setMeter(event.target.value)}
+              placeholder="sensor.grid_consumption" maxLength={200} />}
+          </Field>
+        )}
+        {error && <p className="text-sm text-negative" role="alert">{error}</p>}
+      </div>
+    </Dialog>
   );
 }
 

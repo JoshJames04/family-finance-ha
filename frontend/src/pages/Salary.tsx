@@ -1009,6 +1009,21 @@ function EmploymentCard({ employment: e, profileName, rev, year, onRefreshed, sh
   );
 }
 
+function upliftedSalaryPence(base: number, percent: string): number | null {
+  if (!Number.isSafeInteger(base) || base < 0 || !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(percent)) return null;
+  const [whole, fraction = ""] = percent.split(".");
+  const rate = BigInt((whole ?? "") + fraction);
+  if (rate === 0n) return null;
+  const scale = 100n * 10n ** BigInt(fraction.length);
+  const total = BigInt(base) * (scale + rate);
+  const pennies = total / scale;
+  const twiceRemainder = (total % scale) * 2n;
+  // Match Money.mul's half-even rounding at the penny (ADR-0003).
+  const roundUp = twiceRemainder > scale || (twiceRemainder === scale && pennies % 2n === 1n);
+  const result = Number(roundUp ? pennies + 1n : pennies);
+  return Number.isSafeInteger(result) ? result : null;
+}
+
 /** Record a salary change effective from a date — a pay rise, a new
  * rate on contract change (issue #296). Revisions are a dated series;
  * the engine picks the one current on any given day. */
@@ -1020,17 +1035,23 @@ function SalaryRevisionDialog({ employment, existing, onOpenChange, onSaved }: {
 }) {
   const [date, setDate] = useState(
     existing?.effective_date ?? toISODate(new Date()));
-  const [pounds, setPounds] = useState(
+  const [method, setMethod] = useState(existing ? "manual" : "");
+  const [percent, setPercent] = useState("");
+  const [manualPounds, setPounds] = useState(
     existing ? String(existing.annual_salary_pence / 100) : "");
   const revisions = useApi(
     () => api.get("/api/v1/employments/{emp_id}/salary-revisions",
       { path: { emp_id: employment.id } }),
     !existing, [employment.id]);
   const [editedShares, setShares] = useState<string | null>(existing?.shares_owned ?? null);
-  const current = [...(revisions.data ?? [])]
+  const history = [...(revisions.data ?? [])]
     .filter((revision) => revision.effective_date <= date)
-    .sort((a, b) => b.effective_date.localeCompare(a.effective_date))[0];
-  const shares = editedShares ?? current?.shares_owned ?? "0";
+    .sort((a, b) => b.effective_date.localeCompare(a.effective_date));
+  const base = history.find((revision) => revision.effective_date < date);
+  const result = method === "uplift" && base ? upliftedSalaryPence(base.annual_salary_pence, percent) : null;
+  const pounds = method === "manual" ? manualPounds : result === null ? "" :
+    `${Math.floor(result / 100)}.${String(result % 100).padStart(2, "0")}`;
+  const shares = editedShares ?? history[0]?.shares_owned ?? "0";
   const sharesReady = Boolean(existing) || (revisions.data !== null && !revisions.error);
   const [notes, setNotes] = useState(existing?.notes ?? "");
   const [busy, setBusy] = useState(false);
@@ -1084,15 +1105,34 @@ function SalaryRevisionDialog({ employment, existing, onOpenChange, onSaved }: {
         {!existing && revisions.loading && <p role="status" className="text-[13px]">Loading current shareholding…</p>}
         {!existing && revisions.error && <ErrorState message={revisions.error} onRetry={revisions.refetch} />}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Annual salary (£)">{(id) => (
-            <Input id={id} autoFocus inputMode="decimal" placeholder="e.g. 42000"
-              value={pounds} onChange={(e) => setPounds(e.target.value.trim())} />
-          )}</Field>
+          {!existing && <Field label="Salary entry method">{(id) => (
+            <Select id={id} required autoFocus value={method} onChange={e => setMethod(e.target.value)}>
+              <option value="" disabled>Choose a method</option>
+              <option value="manual">Manual entry</option>
+              <option value="uplift">Percentage uplift</option>
+            </Select>
+          )}</Field>}
+          {method === "manual" && <Field label="Annual salary (£)">{(id) => (
+            <Input id={id} autoFocus={Boolean(existing)} inputMode="decimal" placeholder="e.g. 42000"
+              value={manualPounds} onChange={(e) => setPounds(e.target.value.trim())} />
+          )}</Field>}
           <Field label="Effective from" hint="The payslip it first appears on.">{(id) => (
             <Input id={id} required type="date" value={date}
               onChange={(e) => setDate(e.target.value)} />
           )}</Field>
         </div>
+        {method === "uplift" && <>
+          <Field label="Uplift (%)" hint="Enter a positive percentage.">{(id) => (
+            <Input id={id} inputMode="decimal" maxLength={32} value={percent}
+              onChange={e => setPercent(e.target.value.trim())} />
+          )}</Field>
+          <div role="status" className="text-sm">
+            {date && sharesReady && (base
+              ? <p>Base annual salary {formatPence(base.annual_salary_pence)}</p>
+              : <p>No salary revision before this date. Choose Manual entry to record a salary.</p>)}
+            {result !== null && <p>Resulting annual salary {formatPence(result)}</p>}
+          </div>
+        </>}
         <Field label="Shares owned" hint="Holding from this date, up to four decimal places. Use a new revision when it changes.">{(id) => (
           <Input id={id} className="min-h-11" inputMode="decimal" disabled={!sharesReady} value={shares} onChange={(e) => setShares(e.target.value.trim())} />
         )}</Field>

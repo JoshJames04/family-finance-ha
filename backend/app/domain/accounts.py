@@ -253,7 +253,7 @@ def verify_balance(
     never edited. The verification links to its adjusting record so the
     corrected balance explains itself.
     """
-    derived = current_balance(session, account.id)
+    derived = current_balance(session, account.id, through=verified_date)
     v = BalanceVerification(
         account_id=account.id, asserted_pence=asserted_pence,
         derived_pence=derived, variance_pence=asserted_pence - derived,
