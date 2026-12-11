@@ -148,3 +148,58 @@ def test_actual_adapter_nonempty_summary_and_real_sync_state(tmp_path, monkeypat
         assert again["wh"] == 1250
         rows = client.get("/api/v1/energy/readings", headers={"X-Household-Id": str(hid)}).json()
         assert len(rows) == 1
+
+def test_actual_adapter_discovers_and_ingests_energy_through_service_routes(tmp_path, monkeypatch):
+    from app.api import auth
+
+    monkeypatch.setattr(auth, "SUPERVISOR_IP", "testclient")
+    app = create_app(Settings.load({
+        "FF_DATA_DIR": str(tmp_path), "FF_INGRESS": "true", "FF_ADMIN_TOKEN": "synthetic-token",
+        "FF_SCHEDULER_TICK_SECONDS": "0",
+    }))
+    with TestClient(app) as client:
+        user = {"X-Remote-User-Id": "owner"}
+        config = "/api/v1/energy/config"
+        readings = "/api/v1/energy/readings"
+        assert client.get(config, headers=user).json()["meter_entity"] is None
+        hid = client.get("/api/v1/households", headers=user).json()["items"][0]["id"]
+        adapter = _adapter(monkeypatch)(
+            Transport(client),
+            {"url": "http://testserver", "token": "synthetic-token", "household_id": hid},
+        )
+        assert asyncio.run(adapter.async_energy_config())["auto_link"]
+        meter = "sensor.grid_import"
+        assert asyncio.run(adapter.async_discover_energy("ready", meter))["meter_entity"] == meter
+        day = date.today() - timedelta(days=1)
+        legacy = asyncio.run(adapter.async_record_energy(day, 1200))
+        assert legacy["meter_entity"] == meter
+        first = asyncio.run(adapter.async_record_energy(day, 1250, meter))
+        assert (first["id"], first["wh"]) == (legacy["id"], 1250)
+        repeat = asyncio.run(adapter.async_record_energy(day, 1250, meter))
+        assert first == repeat
+        corrected = asyncio.run(adapter.async_record_energy(day, 1400, meter))
+        assert (corrected["id"], corrected["wh"]) == (first["id"], 1400)
+        assert client.get(readings, headers=user).json() == [corrected]
+
+        changed = asyncio.run(adapter.async_discover_energy("ready", "sensor.replacement"))
+        assert changed["meter_entity"] == "sensor.replacement"
+        removed = asyncio.run(adapter.async_discover_energy("no_source"))
+        assert removed["meter_entity"] is None
+        assert removed["auto_link"]
+        assert asyncio.run(adapter.async_discover_energy("ready", meter))["meter_entity"] == meter
+
+        manual = "sensor.second_meter"
+        response = client.patch(config, headers=user, json={
+            "mode": "manual", "meter_entity": manual,
+        })
+        assert response.json()["meter_entity"] == manual
+        probe = asyncio.run(adapter.async_discover_energy(
+            "unsupported_source", checked_meter=manual))
+        assert probe["discovery_status"] == "unsupported_source"
+        assert probe["meter_entity"] == manual
+        assert asyncio.run(adapter.async_discover_energy("ready", meter))["meter_entity"] == manual
+        assert asyncio.run(adapter.async_record_energy(day, 2100, manual)) == corrected
+        stale = client.post(readings, headers={"X-Admin-Token": "synthetic-token"}, json={
+            "date": day.isoformat(), "wh": 3100, "source": "ha_statistics", "meter_entity": meter,
+        })
+        assert stale.status_code == 409

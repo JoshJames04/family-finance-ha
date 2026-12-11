@@ -83,7 +83,8 @@ feature PR ──► develop ──► release PR develop→main ──► tag v
    undo schema changes.
 
 Revision `0076_statement_bank_identity` adds reviewed OFX identity links on top of
-the merged seasonal and payroll schema.
+the merged seasonal and payroll schema. Revision `0082_merge_statement_energy` joins
+the statement and energy branches without changing their schema.
 
 Revision `0075_merge_seasonal_payroll` joins the seasonal-date (`0071`) and
 payroll/bonus (`0074`) branches. Existing revision IDs and parent links are kept,
