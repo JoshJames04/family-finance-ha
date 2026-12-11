@@ -2,6 +2,19 @@
 
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=github)](https://github.com/sponsors/JoshJames04)
 
+To suggest transaction categories from confirmed history, enable
+`local_category_suggestions` in the add-on configuration and restart the add-on.
+Standalone installs can set `FF_LOCAL_CATEGORY_SUGGESTIONS=true`. Open **Review**
+to accept a suggestion or choose a different category. Learning is local to each
+account and works with statement imports, manual entries and Starling. The
+option is off by default.
+
+For an account with enough confirmed history, the installation owner can
+explicitly list its numeric account ID in `local_category_auto_apply_accounts`
+(comma-separated, empty by default). Eligible accounts must first pass their
+own chronological validation. Clear or change an automatic category in
+Transactions. See the [validation thresholds and measurements](docs/ARCHITECTURE.md#local-category-suggestions).
+
 A self-hosted household finance application for Home Assistant. Family Finance is
 designed to become the single source of truth for a household's financial life:
 budgeting, forecasting, payroll, savings, debts, subscriptions and day-to-day
@@ -38,6 +51,7 @@ tax corrections, loan attribution, and seasonal actual versus committed budgets.
 
 - **Budgeting** — monthly, annual and custom-period budgets with original
   budget, revised forecast, actuals, variance and forecast-accuracy tracking.
+- The expenditure forecast includes confirmed recurring bills under their category, including uncategorised bills.
 - **Cash-flow forecasting** — date-aware projected balances, safe-to-spend,
   payday intelligence and overdraft risk warnings. Salary is projected from
   the employment's payday rule — no run needed — using effective salary/tax
@@ -64,6 +78,10 @@ tax corrections, loan attribution, and seasonal actual versus committed budgets.
   joint and bills accounts, with outstanding-transfer detection.
   Expected payments count live eligible payment amounts and retain their matches
   through financially equivalent corrections; void entries cannot mark them paid.
+- **Bills account funding** — open Shared, select a bills account, and enter a
+  buffer to see how much extra it needs before its next top-up, including
+  scheduled transfers out. Plan a one-off transfer or request an approved
+  change to the standing amount from the bills account panel.
 - **Savings, goals and debts** — sinking funds, savings goals, family loans and
   repayment schedules.
 - **Christmas and gifts** — seasonal budgeting with recipients, gift tracking
@@ -82,7 +100,7 @@ tax corrections, loan attribution, and seasonal actual versus committed budgets.
   the signed-in member's current salary payment account. Missing or ambiguous
   salary destinations prompt for an account instead of guessing.
 
-Manual energy entries represent the kWh consumed on the selected day. Goal progress and energy panels show a retry when a read fails. Subscription summary figures cover active services across both register tabs.
+With the Family Finance integration, Energy automatically links a single Home Assistant grid import meter. Use **Energy → Manage meter** to pick a source or turn imports off. Manual energy entries represent the kWh consumed on the selected day. Goal progress and energy panels show a retry when a read fails. Subscription summary figures cover active services across both register tabs.
 
 ## Architecture at a glance
 
@@ -144,6 +162,11 @@ fault injection (`dev/ingress-proxy/`), plus the issue #460
 acceptance harness `dev/ff460_acceptance.py` (Tests A–G against a
 dedicated synthetic-data volume).
 
+The Home Assistant automation editor can watch named bills, accounts and goals or
+all opted-in items in a household. Two importable blueprints provide bill lead
+times, account and goal thresholds, and banking events filtered by account and
+expense amount. See the [automation recipes and installed HAOS examples](docs/NOTIFICATIONS-HA.md#five-visual-editor-recipes).
+
 ## Privacy
 
 Home Assistant private payroll reads are off by default. A signed-in administrator
@@ -173,7 +196,14 @@ Dashboard and Forecast default to the signed-in member's salary payment account
 when their active employments point to one available account. Otherwise, the
 account selector lets them choose which account to forecast. The balance chart
 uses that account's scheduled movements. The calendar defaults to the same
-account and can also show all visible accounts.
+account and can also show all visible accounts. Before an account is selected,
+the calendar shows all visible accounts and labels that scope.
+
+The Shared page keeps member funding and the selected period available when budget lines fail to load.
+Retry the budget details to restore the shared spending total.
+
+Upcoming totals and the forecast calendar show schedule loading errors with a retry option.
+A successfully loaded empty schedule shows zero cash flow.
 
 Budget starts with **All**, combining the visible plans for the selected period.
 The section tables show planned spending and income alongside their actual totals.
@@ -224,13 +254,37 @@ their authorized account actuals still contribute to All. Section category table
 include receipts and spending outside the plan, with separate actual totals.
 **Opening funds** are separate ledger balances through
 the stated date; future periods show currently known funds, not future receipts.
+Shared can save an equal split, custom percentages, or fixed contributions
+with one member covering the remainder. New shares can follow the member's
+configured monthly payday or a selected day of the month. The setup previews
+the amount and first payment date and creates a forecast schedule in Family
+Finance. The account holder still makes the transfer at their bank.
+
+When the Shared target changes, Family Finance proposes a new amount to each
+affected contributor by default. Open the notification or go to Shared to
+accept the next amount or keep the agreed amount. Household admins can
+designate an approver or allow automatic changes with a notification.
+
+Household admins can nominate additional shared receiving accounts in Adjust
+split. Use Save receiving accounts if there is no funded Shared budget.
+In Record payment, select a receiving account to confirm a member's
+direct transfer into it. A confirmed payment reduces the scheduled amount
+on both sides of the forecast. Transfers onward from joint to a bills space
+fund that space and leave member contribution totals as they were.
+
+Bills and Subscriptions offer a payment-account filter below All, Mine and
+Shared. Each list offers accounts used on that page. Open Mine for personal
+accounts or Shared for joint accounts. The figures follow the account filter.
+
 On Shared, choose the account you and other members pay into. Adjust split uses
 the Shared expense total as a suggested funding target. For two members, editing
 one amount allocates the remainder to the other. The transfers change only when
 you save. Each contribution card shows the member's Budget pay cycle and the
 next payment separately. Members without a monthly payday use the calendar
-period. The shared budget and transfers between shared accounts keep their
-existing calendar and accounting treatment.
+period. In Budget, the Shared tab provides the funding target. The contribution
+cards use the selected calendar month even when a personal budget displays pay
+cycle dates. New guided shares begin on the next occurrence of their chosen
+payment day.
 
 Automatic payroll forecasts, optional payslip confirmation and the five local acceptance
 checks are documented in [Payroll reliability](docs/PAYROLL-RELIABILITY.md).

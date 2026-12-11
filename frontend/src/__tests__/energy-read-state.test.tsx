@@ -39,3 +39,23 @@ it("distinguishes a failed tariff read from an empty tariff history", async () =
   expect(screen.queryByText("No tariffs")).toBeNull();
   expect(screen.queryByText(/Set up energy tracking/)).toBeNull();
 });
+
+it("shows imported daily usage without a tariff and lets the user unlink the meter", async () => {
+  const saves: unknown[] = [];
+  const config = { meter_entity: "sensor.grid", auto_link: true, discovery_status: "ready" };
+  const today = new Date();
+  const day = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, "0"), String(today.getDate()).padStart(2, "0")].join("-");
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (init?.method === "PATCH") saves.push(JSON.parse(String(init.body)));
+    const data = String(url).endsWith("/config") ? config
+      : String(url).endsWith("/readings") ? [{ date: day, wh: 5500, source: "ha_statistics" }] : [];
+    return new Response(JSON.stringify(data), { headers: { "Content-Type": "application/json" } });
+  });
+  const user = userEvent.setup();
+  render(<Energy />);
+  await screen.findByRole("img", { name: /daily electricity use/i });
+  await user.click(screen.getByRole("button", { name: "Manage meter" }));
+  await user.selectOptions(screen.getByLabelText("Meter connection"), "off");
+  await user.click(screen.getByRole("button", { name: "Save meter" }));
+  await waitFor(() => expect(saves).toEqual([{ mode: "off" }]));
+});

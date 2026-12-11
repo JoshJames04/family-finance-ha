@@ -81,6 +81,23 @@ class TestMillipencePrecision:
 
 
 class TestEdgeCases:
+    def test_window_limit(self, session: Session, household: Household) -> None:
+        start = date(2023, 1, 1)
+        _tariff(session, household.id, start, 20_000, 40)
+        session.flush()
+        est = energy.estimate(session, household.id, start, date(2024, 12, 31))
+        assert len(est.days) == 731
+        assert est.standing_pence == 731 * 40
+        with pytest.raises(EnergyError, match="731 days"):
+            energy.estimate(session, household.id, start, date(2025, 1, 1))
+
+    def test_final_calendar_day(self, session: Session, household: Household) -> None:
+        _tariff(session, household.id, date.max, 20_000, 40)
+        session.flush()
+        est = energy.estimate(session, household.id, date.max, date.max)
+        assert [d.date for d in est.days] == [date.max]
+        assert est.total_pence == 40
+
     def test_missing_day_counts_standing_only(
             self, session: Session, household: Household) -> None:
         hid = household.id
@@ -173,3 +190,39 @@ class TestMonthReport:
         assert r.budget_pence is None
         assert r.variance_pence is None
         assert r.projected_variance_pence is None
+
+
+def test_discovery_links_without_replacing_a_manual_reading(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.api import auth
+    from tests.test_auth import _app
+
+    monkeypatch.setattr(auth, "SUPERVISOR_IP", "testclient")
+
+    with TestClient(_app(tmp_path, FF_INGRESS="true", FF_ADMIN_TOKEN="ha-test")) as client:
+        user = {"X-Remote-User-Id": "owner"}
+        service = {"X-Admin-Token": "ha-test"}
+        config = "/api/v1/energy/config"
+        discovery = config + "/discovery"
+        readings = "/api/v1/energy/readings"
+        sample = {"date": "2026-11-28", "wh": 1200}
+        assert client.get(config, headers=user).json()["meter_entity"] is None
+        assert client.post(readings, headers=user, json=sample).status_code == 201
+        candidate = {"meter_entity": "sensor.grid_import", "status": "ready"}
+        linked = client.post(discovery, headers=service, json=candidate)
+        assert linked.status_code == 200, linked.text
+        assert linked.json()["meter_entity"] == "sensor.grid_import"
+        imported = client.post(readings, headers=service, json={
+            **sample, "wh": 2000, "source": "ha_statistics",
+            "meter_entity": "sensor.grid_import",
+        })
+        assert imported.status_code == 201
+        assert imported.json()["wh"] == 1200
+        assert client.patch(config, headers=user, json={"mode": "off"}).status_code == 200
+        legacy = client.put(config, headers=user, json={"budget_category_id": None})
+        assert legacy.status_code == 200
+        assert legacy.json()["auto_link"] is False
+        response = client.post(discovery, headers=service, json=candidate)
+        assert response.json()["meter_entity"] is None
+        assert client.patch(config, headers=service, json={"mode": "automatic"}).status_code == 403
