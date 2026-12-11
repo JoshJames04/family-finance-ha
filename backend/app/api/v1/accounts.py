@@ -132,6 +132,8 @@ def verify_account_balance(
 ) -> schemas.BalanceVerificationOut:
     a = _get(session, household.id, account_id, profile)
     _write(a, profile)
+    if body.verified_date < a.opening_date:
+        raise HTTPException(422, "Statement date must be on or after account opening")
     v = accts.verify_balance(
         session, a, body.asserted_balance.pence, body.verified_date,
         correct=body.correct, note=body.note)

@@ -2442,6 +2442,40 @@ export interface paths {
         patch: operations["update_rule_api_v1_transfer_rules__rid__patch"];
         trace?: never;
     };
+    "/api/v1/transfer-rules/shared-split/{account_id}/receiving-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Save Receiving Accounts */
+        patch: operations["save_receiving_accounts_api_v1_transfer_rules_shared_split__account_id__receiving_accounts_patch"];
+        trace?: never;
+    };
+    "/api/v1/transfer-rules/shared-split/{account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Shared Split */
+        get: operations["get_shared_split_api_v1_transfer_rules_shared_split__account_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/transfer-rules/shared-split": {
         parameters: {
             query?: never;
@@ -2456,6 +2490,75 @@ export interface paths {
          * @description Apply all of a shared pot's monthly shares in one transaction.
          */
         post: operations["save_shared_split_api_v1_transfer_rules_shared_split_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/transfer-rules/bills-space/{account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bills Space Funding */
+        get: operations["bills_space_funding_api_v1_transfer_rules_bills_space__account_id__get"];
+        put?: never;
+        /** Schedule Bills Space Top Up */
+        post: operations["schedule_bills_space_top_up_api_v1_transfer_rules_bills_space__account_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/transfer-rules/bills-space/{account_id}/standing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose Bills Space Schedule Change */
+        post: operations["propose_bills_space_schedule_change_api_v1_transfer_rules_bills_space__account_id__standing_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/transfer-rules/shared-split/{account_id}/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Contribution Proposals */
+        get: operations["contribution_proposals_api_v1_transfer_rules_shared_split__account_id__proposals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/transfer-rules/shared-split/{account_id}/proposals/{proposal_id}/{decision}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide Contribution Change */
+        post: operations["decide_contribution_change_api_v1_transfer_rules_shared_split__account_id__proposals__proposal_id___decision__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3111,6 +3214,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/categorisation/classifier/quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Classifier Quality */
+        get: operations["classifier_quality_api_v1_categorisation_classifier_quality_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/categorisation/rules": {
         parameters: {
             query?: never;
@@ -3730,8 +3850,7 @@ export interface paths {
         put?: never;
         /**
          * Upsert Reading
-         * @description Idempotent per-day ingest — the HA statistics feed or a manual
-         *     entry can re-post the same day safely; last write wins.
+         * @description A linked HA source may revise its own days. Manual entries take priority.
          */
         post: operations["upsert_reading_api_v1_energy_readings_post"];
         delete?: never;
@@ -3750,7 +3869,7 @@ export interface paths {
         /**
          * Get Estimate
          * @description Estimated cost over an inclusive window (default: current
-         *     month-to-date). Priced per-day under the effective tariff so a
+         *     month-to-date, maximum 731 days). Priced per-day under the effective tariff so a
          *     mid-window rate change splits naturally.
          */
         get: operations["get_estimate_api_v1_energy_estimate_get"];
@@ -3774,6 +3893,24 @@ export interface paths {
         /** Put Config */
         put: operations["put_config_api_v1_energy_config_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Meter */
+        patch: operations["patch_meter_api_v1_energy_config_patch"];
+        trace?: never;
+    };
+    "/api/v1/energy/config/discovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discover Meter */
+        post: operations["discover_meter_api_v1_energy_config_discovery_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4235,9 +4372,68 @@ export interface components {
             /** Sync Interval Minutes */
             sync_interval_minutes: number;
         };
+        /** BillsSpaceFunding */
+        BillsSpaceFunding: {
+            /** Balance Pence */
+            balance_pence: number;
+            /** Buffer Pence */
+            buffer_pence: number;
+            /**
+             * Through
+             * Format: date
+             */
+            through: string;
+            /** Next Top Up */
+            next_top_up: string | null;
+            /** Standing Rule Id */
+            standing_rule_id: number | null;
+            /** Standing Pence */
+            standing_pence: number | null;
+            /** Funding Parent Id */
+            funding_parent_id: number | null;
+            /** First Shortfall */
+            first_shortfall: string | null;
+            /** Top Up Pence */
+            top_up_pence: number;
+            /** Movements */
+            movements: components["schemas"]["BillsSpaceMovement"][];
+        };
+        /** BillsSpaceMovement */
+        BillsSpaceMovement: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Label */
+            label: string;
+            /** Pence */
+            pence: number;
+        };
+        /** BillsSpaceStandingTopUpIn */
+        BillsSpaceStandingTopUpIn: {
+            /** Rule Id */
+            rule_id: number;
+            /** Amount Pence */
+            amount_pence: number;
+        };
+        /** BillsSpaceTopUpIn */
+        BillsSpaceTopUpIn: {
+            /** Source Account Id */
+            source_account_id: number;
+            /** Buffer Pence */
+            buffer_pence: number;
+            /** Through */
+            through?: string | null;
+            /** Amount Pence */
+            amount_pence: number;
+        };
         /** Body_preview_api_v1_imports_preview_post */
         Body_preview_api_v1_imports_preview_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /** Account Id */
             account_id: number;
@@ -4254,12 +4450,18 @@ export interface components {
         };
         /** Body_upload_payslip_api_v1_employments__emp_id__payroll_runs__run_id__payslips_post */
         Body_upload_payslip_api_v1_employments__emp_id__payroll_runs__run_id__payslips_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_restore_api_v1_admin_restore_upload_post */
         Body_upload_restore_api_v1_admin_restore_upload_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** BudgetActuals */
@@ -4809,6 +5011,19 @@ export interface components {
             /** Archived */
             archived?: boolean | null;
         };
+        /** ClassifierQualityOut */
+        ClassifierQualityOut: {
+            /** Cohorts */
+            cohorts: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /** Validated Category Ids */
+            validated_category_ids: number[];
+            /** Auto Apply Opted In */
+            auto_apply_opted_in: boolean;
+        };
         /** CommitmentIn */
         CommitmentIn: {
             /** Name */
@@ -4950,6 +5165,40 @@ export interface components {
             amount?: (number | string | {
                 pence: number;
             }) | null;
+        };
+        /** ContributionProposal */
+        ContributionProposal: {
+            /** Id */
+            id: string;
+            /** Profile Id */
+            profile_id: number;
+            /** Approver Profile Id */
+            approver_profile_id?: number | null;
+            /** Rule Id */
+            rule_id: number;
+            /** Budget Id */
+            budget_id?: number | null;
+            /** Old Pence */
+            old_pence: number;
+            /** New Pence */
+            new_pence: number;
+            /**
+             * Effective Date
+             * Format: date
+             */
+            effective_date: string;
+            /** Old Target Pence */
+            old_target_pence: number;
+            /** New Target Pence */
+            new_target_pence: number;
+            /** Reason */
+            reason: string;
+            /**
+             * State
+             * @default pending
+             * @enum {string}
+             */
+            state: "pending" | "accepted" | "kept" | "expired";
         };
         /** ContributionStatusOut */
         ContributionStatusOut: {
@@ -5454,6 +5703,13 @@ export interface components {
             meter_entity: string | null;
             /** Budget Category Id */
             budget_category_id: number | null;
+            /**
+             * Auto Link
+             * @default true
+             */
+            auto_link: boolean;
+            /** Discovery Status */
+            discovery_status?: ("ready" | "no_source" | "multiple_sources" | "recorder_unavailable" | "unsupported_source") | null;
         };
         /** EnergyDayOut */
         EnergyDayOut: {
@@ -5470,6 +5726,18 @@ export interface components {
             standing_pence: number;
             /** Tariff Id */
             tariff_id: number;
+        };
+        /** EnergyDiscoveryIn */
+        EnergyDiscoveryIn: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "no_source" | "multiple_sources" | "recorder_unavailable" | "unsupported_source";
+            /** Meter Entity */
+            meter_entity?: string | null;
+            /** Checked Meter */
+            checked_meter?: string | null;
         };
         /**
          * EnergyEstimateOut
@@ -5503,6 +5771,16 @@ export interface components {
             total_pence: number;
             /** Missing Days */
             missing_days: number;
+        };
+        /** EnergyMeterPatch */
+        EnergyMeterPatch: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "automatic" | "manual" | "off";
+            /** Meter Entity */
+            meter_entity?: string | null;
         };
         /**
          * EnergyMonthReportOut
@@ -5567,6 +5845,8 @@ export interface components {
              * @default manual
              */
             source: string;
+            /** Meter Entity */
+            meter_entity?: string | null;
         };
         /** EnergyReadingOut */
         EnergyReadingOut: {
@@ -5581,6 +5861,8 @@ export interface components {
             wh: number;
             /** Source */
             source: string;
+            /** Meter Entity */
+            meter_entity?: string | null;
         };
         /**
          * EnergyTariffIn
@@ -7637,9 +7919,49 @@ export interface components {
             target_pence: number;
             /** Shares */
             shares: components["schemas"]["SharedSplitShare"][];
+            policy?: components["schemas"]["SharedSplitPolicy"] | null;
+        };
+        /** SharedSplitPolicy */
+        SharedSplitPolicy: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "amount" | "equal" | "percent" | "fixed_remainder";
+            /** Member Ids */
+            member_ids?: number[];
+            /** Remainder Profile Id */
+            remainder_profile_id?: number | null;
+            /** Percentages */
+            percentages?: {
+                [key: string]: number;
+            };
+            /** Fixed Pence */
+            fixed_pence?: {
+                [key: string]: number;
+            };
+            /** Approval */
+            approval?: ("contributor" | "delegated" | "automatic") | null;
+            /** Approver Profile Id */
+            approver_profile_id?: number | null;
+            /** Alternate Account Ids */
+            alternate_account_ids?: number[] | null;
+        };
+        /** SharedSplitSetup */
+        SharedSplitSetup: {
+            policy: components["schemas"]["SharedSplitPolicy"] | null;
+            /** Next Paydays */
+            next_paydays: {
+                [key: string]: string;
+            };
         };
         /** SharedSplitShare */
         SharedSplitShare: {
+            /**
+             * On Member Payday
+             * @default false
+             */
+            on_member_payday: boolean;
             /** Profile Id */
             profile_id: number;
             /** Source Account Id */
@@ -7650,6 +7972,8 @@ export interface components {
             day_of_month?: number | null;
             /** Pence */
             pence: number;
+            /** Percentage Bps */
+            percentage_bps?: number | null;
         };
         /** StatementImportOut */
         StatementImportOut: {
@@ -9896,6 +10220,7 @@ export interface operations {
                 account_id?: number | null;
                 category_id?: number | null;
                 uncategorised?: boolean;
+                category_review?: boolean;
                 owner_profile_id?: number | null;
                 shared_only?: boolean;
                 budget_side?: ("expense" | "income") | null;
@@ -10047,7 +10372,9 @@ export interface operations {
     };
     patch_transaction_api_v1_transactions__txn_id__patch: {
         parameters: {
-            query?: never;
+            query?: {
+                category_review?: boolean;
+            };
             header?: {
                 "x-household-id"?: number | null;
                 "x-actor-id"?: string | null;
@@ -14437,6 +14764,77 @@ export interface operations {
             };
         };
     };
+    save_receiving_accounts_api_v1_transfer_rules_shared_split__account_id__receiving_accounts_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
+                "x-actor-id"?: string | null;
+            };
+            path: {
+                account_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": number[];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_shared_split_api_v1_transfer_rules_shared_split__account_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
+            };
+            path: {
+                account_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedSplitSetup"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     save_shared_split_api_v1_transfer_rules_shared_split_post: {
         parameters: {
             query?: never;
@@ -14453,6 +14851,189 @@ export interface operations {
                 "application/json": components["schemas"]["SharedSplitIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bills_space_funding_api_v1_transfer_rules_bills_space__account_id__get: {
+        parameters: {
+            query?: {
+                through?: string | null;
+                buffer_pence?: number;
+            };
+            header?: {
+                "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
+            };
+            path: {
+                account_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillsSpaceFunding"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    schedule_bills_space_top_up_api_v1_transfer_rules_bills_space__account_id__post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-actor-id"?: string | null;
+                "x-profile-id"?: number | null;
+            };
+            path: {
+                account_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillsSpaceTopUpIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferRuleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_bills_space_schedule_change_api_v1_transfer_rules_bills_space__account_id__standing_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
+            };
+            path: {
+                account_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillsSpaceStandingTopUpIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContributionProposal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    contribution_proposals_api_v1_transfer_rules_shared_split__account_id__proposals_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
+            };
+            path: {
+                account_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContributionProposal"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_contribution_change_api_v1_transfer_rules_shared_split__account_id__proposals__proposal_id___decision__post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-actor-id"?: string | null;
+                "x-profile-id"?: number | null;
+            };
+            path: {
+                account_id: number;
+                proposal_id: string;
+                decision: "accept" | "keep";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             204: {
@@ -16031,6 +16612,40 @@ export interface operations {
             };
         };
     };
+    classifier_quality_api_v1_categorisation_classifier_quality_get: {
+        parameters: {
+            query: {
+                account_id: number;
+            };
+            header?: {
+                "x-profile-id"?: number | null;
+                "x-household-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassifierQualityOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_rules_api_v1_categorisation_rules_get: {
         parameters: {
             query?: never;
@@ -17487,6 +18102,79 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["EnergyConfigIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyConfigOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_meter_api_v1_energy_config_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-actor-id"?: string | null;
+                "x-profile-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnergyMeterPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyConfigOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discover_meter_api_v1_energy_config_discovery_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-actor-id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnergyDiscoveryIn"];
             };
         };
         responses: {

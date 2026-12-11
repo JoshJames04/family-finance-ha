@@ -325,8 +325,9 @@ class TestApi:
         )
         assert r.status_code == 201
         rows = client.get(
-            "/api/v1/expected-movements?start=2025-01-01&end=2027-01-01", headers=h
+            "/api/v1/expected-movements", headers=h,
+            params={"start": future, "end": future},
         ).json()
-        assert len(rows) >= 1
+        assert [m["expected_date"] for m in rows] == [future]
         assert all(m["source_type"] == "commitment" for m in rows)
         assert all(m["label"] == "Rent" for m in rows)

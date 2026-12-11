@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     data_dir: Path = Path("/data")
     database_url: str | None = None  # default derived from data_dir below
     log_level: str = "INFO"
+    local_category_suggestions: bool = False
+    local_category_auto_apply_accounts: str = ""
     ha_url: str = "http://supervisor/core"
     supervisor_token: SecretStr | None = None
     options_file: Path | None = None
@@ -55,6 +57,13 @@ class Settings(BaseSettings):
     admin_token: SecretStr | None = None
     vault_key: SecretStr | None = None  # FF_VAULT_KEY; file fallback
     ingress: bool = False               # FF_INGRESS: addon mode
+
+    @property
+    def auto_apply_account_ids(self) -> frozenset[int]:
+        values = [v.strip() for v in self.local_category_auto_apply_accounts.split(",")]
+        if not all(v.isascii() and v.isdecimal() and 0 < len(v) <= 18 for v in values):
+            return frozenset()
+        return frozenset(map(int, values))
 
     @property
     def resolved_web_dir(self) -> Path | None:
