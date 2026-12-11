@@ -18,7 +18,9 @@ MERGED_HEAD = "0075_merge_seasonal_payroll"
 PROPOSALS_HEAD = "0078_shared_contribution_proposals"
 ALTERNATE_EVIDENCE = "0079_alternate_contribution_evidence"
 CLASSIFIER = "0080_classifier_origin"
-CURRENT_HEAD = "0081_energy_meter_link"
+ENERGY_HEAD = "0081_energy_meter_link"
+STATEMENT_IDENTITY = "0076_statement_bank_identity"
+CURRENT_HEAD = "0082_merge_statement_energy"
 SEASONAL = "0071_seasonal_event_date"
 BONUSES = "0074_employer_bonuses"
 
@@ -29,7 +31,9 @@ def test_migration_history_has_one_head_and_keeps_existing_parents(tmp_path):
     assert script.get_revision(PROPOSALS_HEAD).down_revision == MERGED_HEAD
     assert script.get_revision(ALTERNATE_EVIDENCE).down_revision == PROPOSALS_HEAD
     assert script.get_revision(CLASSIFIER).down_revision == ALTERNATE_EVIDENCE
-    assert script.get_revision(CURRENT_HEAD).down_revision == CLASSIFIER
+    assert script.get_revision(ENERGY_HEAD).down_revision == CLASSIFIER
+    assert script.get_revision(STATEMENT_IDENTITY).down_revision == MERGED_HEAD
+    assert set(script.get_revision(CURRENT_HEAD).down_revision) == {ENERGY_HEAD, STATEMENT_IDENTITY}
     assert script.get_revision(SEASONAL).down_revision == "0070_transfer_confirmation_history"
     assert script.get_revision(BONUSES).down_revision == "0073_payroll_verified_inputs"
     assert set(script.get_revision(MERGED_HEAD).down_revision) == {SEASONAL, BONUSES}
@@ -38,6 +42,7 @@ def test_migration_history_has_one_head_and_keeps_existing_parents(tmp_path):
 @pytest.mark.parametrize("starting_revisions", [
     (), ("0070_transfer_confirmation_history",), (SEASONAL,),
     ("0073_payroll_verified_inputs",), (BONUSES,), (SEASONAL, BONUSES),
+    (ENERGY_HEAD,), (STATEMENT_IDENTITY,), (ENERGY_HEAD, STATEMENT_IDENTITY),
 ])
 def test_prior_branches_roundtrip_without_losing_rows(tmp_path, starting_revisions):
     url = f"sqlite:///{tmp_path / 'upgrade.db'}"
@@ -86,13 +91,18 @@ def test_prior_branches_roundtrip_without_losing_rows(tmp_path, starting_revisio
 
 def test_fresh_database_upgrades_directly_to_combined_head(tmp_path):
     url = f"sqlite:///{tmp_path / 'fresh.db'}"
-    command.upgrade(alembic_config(url), "head")
+    config = alembic_config(url)
+    command.upgrade(config, "head")
     engine = create_engine(url)
-    with engine.connect() as conn:
-        versions = conn.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
-        assert versions == [CURRENT_HEAD]
+    assert set(current_revisions(engine)) == {CURRENT_HEAD}
     assert "event_date" in {c["name"] for c in inspect(engine).get_columns("seasonal_event")}
     assert "employment_bonus" in inspect(engine).get_table_names()
+    assert "statement_bank_identity" in inspect(engine).get_table_names()
+    assert "auto_link" in {c["name"] for c in inspect(engine).get_columns("energy_config")}
+    downgrade_one(config)
+    assert set(current_revisions(engine)) == {ENERGY_HEAD, STATEMENT_IDENTITY}
+    command.upgrade(config, "head")
+    assert set(current_revisions(engine)) == {CURRENT_HEAD}
     engine.dispose()
 
 
