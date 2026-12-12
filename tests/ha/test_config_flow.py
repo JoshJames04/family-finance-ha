@@ -3,6 +3,7 @@ duplicate prevention."""
 
 from __future__ import annotations
 
+from datetime import date
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -37,7 +38,7 @@ async def test_client_rejects_redirect_without_forwarding_service_token(method: 
         if method == "get":
             await client.async_validate()
         else:
-            await client.async_add_transaction(1, "2026-12-12", -100, "Example")
+            await client.async_add_transaction(1, date(2026, 12, 12), -100, "Example")
 
     assert request.call_args.kwargs["allow_redirects"] is False
 
