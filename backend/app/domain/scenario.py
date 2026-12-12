@@ -24,6 +24,7 @@ from app.domain.projection import (
     Projection,
     _aggregate,
     _assemble,
+    _ledger_movements,
     _movement_rows,
     _next_payday,
     _payday_dates,
@@ -178,16 +179,21 @@ def run(session: Session, scenario: Scenario, account: Account,
     today = from_date or date.today()
     end = today + timedelta(days=days)
 
-    rows = _movement_rows(session, account.id, today, end)
-    base_rows = [(d, amt) for _, d, amt in rows]
-    scen_rows = _apply_ops(rows, list(scenario.ops), account.id,
+    ops = list(scenario.ops)
+    shifted_ids = tuple(op.expected_movement_id for op in ops
+                        if op.kind is ScenarioOpKind.shift and op.expected_movement_id is not None
+                        and op.expected_date is not None and today < op.expected_date <= end)
+    rows = _movement_rows(session, account.id, today, end, include_ids=shifted_ids)
+    base_rows = [(d, amt) for _, d, amt in rows if today < d <= end]
+    scen_rows = _apply_ops(rows, ops, account.id,
                            today, end)
 
-    balance = current_balance(session, account.id)
+    postings = _ledger_movements(session, account.id, today, end)
+    balance = current_balance(session, account.id, through=today)
     payday = _next_payday(session, account.id, today, end)
 
-    base_net, base_neg = _aggregate(base_rows)
-    scen_net, scen_neg = _aggregate(scen_rows)
+    base_net, base_neg = _aggregate(postings + base_rows)
+    scen_net, scen_neg = _aggregate(postings + scen_rows)
     baseline = _assemble(account, balance, base_net, base_neg,
                          payday, today, end)
     projected = _assemble(account, balance, scen_net, scen_neg,

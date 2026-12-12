@@ -4430,7 +4430,10 @@ export interface components {
         };
         /** Body_preview_api_v1_imports_preview_post */
         Body_preview_api_v1_imports_preview_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /** Account Id */
             account_id: number;
@@ -4447,12 +4450,18 @@ export interface components {
         };
         /** Body_upload_payslip_api_v1_employments__emp_id__payroll_runs__run_id__payslips_post */
         Body_upload_payslip_api_v1_employments__emp_id__payroll_runs__run_id__payslips_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_restore_api_v1_admin_restore_upload_post */
         Body_upload_restore_api_v1_admin_restore_upload_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** BudgetActuals */
@@ -7966,6 +7975,13 @@ export interface components {
             /** Percentage Bps */
             percentage_bps?: number | null;
         };
+        /** StatementImportChoices */
+        StatementImportChoices: {
+            /** Legacy Matches */
+            legacy_matches?: {
+                [key: string]: number | null;
+            };
+        };
         /** StatementImportOut */
         StatementImportOut: {
             /** Id */
@@ -8011,6 +8027,10 @@ export interface components {
             notes: string | null;
             /** Duplicate */
             duplicate: boolean;
+            /** Legacy Transaction Id */
+            legacy_transaction_id?: number | null;
+            /** Bank Id Hint */
+            bank_id_hint?: string | null;
         };
         /**
          * StudentLoanPlan
@@ -13602,6 +13622,7 @@ export interface operations {
             header?: {
                 "x-household-id"?: number | null;
                 "x-actor-id"?: string | null;
+                "x-profile-id"?: number | null;
             };
             path?: never;
             cookie?: never;
@@ -13638,13 +13659,18 @@ export interface operations {
             header?: {
                 "x-household-id"?: number | null;
                 "x-actor-id"?: string | null;
+                "x-profile-id"?: number | null;
             };
             path: {
                 import_id: number;
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StatementImportChoices"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -13672,6 +13698,7 @@ export interface operations {
             header?: {
                 "x-household-id"?: number | null;
                 "x-actor-id"?: string | null;
+                "x-profile-id"?: number | null;
             };
             path: {
                 import_id: number;
@@ -13707,6 +13734,7 @@ export interface operations {
             };
             header?: {
                 "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
             };
             path?: never;
             cookie?: never;
