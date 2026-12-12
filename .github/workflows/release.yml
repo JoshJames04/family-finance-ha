@@ -10,8 +10,7 @@ on:
         required: true
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 env:
   IMAGE: ghcr.io/joshjames04/family-finance-ha
@@ -20,19 +19,30 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     outputs:
+      ref: ${{ steps.ref.outputs.ref }}
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Validate release tag and resolve checkout ref
+        id: ref
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]
+          printf 'ref=refs/tags/%s\n' "$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+          ref: ${{ steps.ref.outputs.ref }}
       - name: Tag must match __version__
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
           v="$(python scripts/version.py get)"
           python scripts/version.py check
-          tag="${{ inputs.tag || github.ref_name }}"
-          [ "$tag" = "v${v}" ] || {
-            echo "tag $tag != v${v}"; exit 1; }
+          [ "$RELEASE_TAG" = "v${v}" ] || {
+            echo "tag $RELEASE_TAG != v${v}"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
         id: v
 
@@ -44,13 +54,14 @@ jobs:
       matrix:
         arch: [amd64, arm64]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.tag || github.ref }}
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
+          persist-credentials: false
+          ref: ${{ needs.verify.outputs.ref }}
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build architecture smoke image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Dockerfile
@@ -59,9 +70,12 @@ jobs:
           tags: ff:ci
           build-args: VERSION=${{ needs.verify.outputs.version }}
       - name: Container smoke test
+        env:
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ needs.verify.outputs.version }}
         run: |
           set -euo pipefail
-          docker run -d --platform linux/${{ matrix.arch }} --name ff -p 8099:8099 \
+          docker run -d --platform "linux/$ARCH" --name ff -p 8099:8099 \
             -e FF_ENV=ci -e FF_DATA_DIR=/tmp ff:ci
           for i in $(seq 1 120); do
             curl -sf http://localhost:8099/healthz && break || sleep 1
@@ -70,11 +84,13 @@ jobs:
           curl -sf http://localhost:8099/ | grep -qi "html"
           api_v=$(curl -sf http://localhost:8099/api/v1/version \
                   | python -c "import json,sys;print(json.load(sys.stdin)['version'])")
-          [ "$api_v" = "${{ needs.verify.outputs.version }}" ]
+          [ "$api_v" = "$VERSION" ]
           docker inspect ff:ci --format \
             '{{index .Config.Labels "org.opencontainers.image.version"}}' \
-            | grep -Fx "${{ needs.verify.outputs.version }}"
+            | grep -Fx "$VERSION"
       - name: Supervisor-mode smoke (add-on boot path)
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           # Simulate the Supervisor: root-owned options.json with ""
@@ -86,7 +102,7 @@ jobs:
             'echo "{\"admin_token\":\"\",\"backup_dir\":\"\"}" \
              > /d/options.json && chmod 600 /d/options.json'
           docker network create --subnet 172.30.32.0/24 ff-net >/dev/null
-          docker run -d --platform linux/${{ matrix.arch }} --name ffsup --network ff-net \
+          docker run -d --platform "linux/$ARCH" --name ffsup --network ff-net \
             --ip 172.30.32.10 -e SUPERVISOR_TOKEN=ci \
             -v ff-data:/data ff:ci
           for i in $(seq 1 90); do
@@ -110,20 +126,24 @@ jobs:
 
   publish:
     needs: [verify, smoke]
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.tag || github.ref }}
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+          persist-credentials: false
+          ref: ${{ needs.verify.outputs.ref }}
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Multi-arch build + push
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Dockerfile
@@ -136,20 +156,20 @@ jobs:
           labels: org.opencontainers.image.version=${{ needs.verify.outputs.version }}
 
   release:
-    needs: publish
+    needs: [verify, publish]
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.tag || github.ref }}
       - name: GitHub release with generated changelog
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.verify.outputs.version }}
         run: |
           set -euo pipefail
-          tag="${{ inputs.tag || github.ref_name }}"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release edit "$tag" \
+          tag="v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" \
               --title "Family Finance $tag" \
               --generate-notes --verify-tag
           else

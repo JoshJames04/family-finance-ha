@@ -46,12 +46,13 @@ class FamilyFinanceClient:
                 f"{self._base}{path}",
                 headers=self._headers,
                 timeout=aiohttp.ClientTimeout(total=API_TIMEOUT),
+                allow_redirects=False,
             ) as resp:
                 if resp.status in (401, 403):
                     raise FamilyFinanceAuthError(
                         f"auth rejected ({resp.status})", status=resp.status
                     )
-                if resp.status >= 400:
+                if resp.status >= 300:
                     raise FamilyFinanceError(f"HTTP {resp.status}", status=resp.status)
                 return await resp.json()
         except aiohttp.ClientError as exc:
@@ -64,12 +65,13 @@ class FamilyFinanceClient:
                 headers=self._headers,
                 json=payload,
                 timeout=aiohttp.ClientTimeout(total=API_TIMEOUT),
+                allow_redirects=False,
             ) as resp:
                 if resp.status in (401, 403):
                     raise FamilyFinanceAuthError(
                         f"auth rejected ({resp.status})", status=resp.status
                     )
-                if resp.status >= 400:
+                if resp.status >= 300:
                     raise FamilyFinanceError(f"HTTP {resp.status}", status=resp.status)
                 return await resp.json()
         except aiohttp.ClientError as exc:

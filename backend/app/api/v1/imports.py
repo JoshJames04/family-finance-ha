@@ -19,6 +19,7 @@ from app.api.audit import emit
 from app.api.deps import ActorDep, HouseholdDep, ProfileDep, SessionDep
 from app.api.v1.accounts import _get as get_account
 from app.api.v1.accounts import _write as require_account_write
+from app.core.settings import UPLOAD_FORM_OVERHEAD_BYTES
 from app.domain import imports, rbac
 from app.persistence.models import (
     Account,
@@ -50,7 +51,9 @@ def _out(b: StatementImport) -> schemas.StatementImportOut:
 
 
 @router.post("/preview", response_model=schemas.StatementImportPreviewOut,
-             status_code=201)
+             status_code=201,
+             max_body_size=imports.MAX_FILE_BYTES + UPLOAD_FORM_OVERHEAD_BYTES,
+             form_limits={"max_files": 1, "max_fields": 4})
 async def preview(
     file: UploadFile, household: HouseholdDep,
     session: SessionDep, actor: ActorDep, profile: ProfileDep,
@@ -64,7 +67,9 @@ async def preview(
         map_obj = json.loads(mapping)
     except json.JSONDecodeError as exc:
         raise HTTPException(422, "mapping is not valid JSON") from exc
-    content = await file.read()
+    content = await file.read(imports.MAX_FILE_BYTES + 1)
+    if len(content) > imports.MAX_FILE_BYTES:
+        raise HTTPException(413, "Statement exceeds size limit")
     try:
         rows = imports.parse(content, fmt, map_obj)
         imports.mark_duplicates(session, account_id, rows)

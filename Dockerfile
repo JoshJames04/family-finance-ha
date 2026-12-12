@@ -4,7 +4,10 @@
 # metadata lives in addon/config.yaml.
 
 # ---------- stage 1: frontend ----------
-FROM node:22-slim AS web
+FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS web
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /web
 COPY frontend/package.json frontend/package-lock.json* ./
 RUN npm ci --no-audit --no-fund
@@ -12,7 +15,11 @@ COPY frontend/ ./
 RUN npm run build
 
 # ---------- stage 2: runtime ----------
-FROM python:3.13-slim AS runtime
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS runtime
+
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 
 ARG VERSION=0.0.0-dev
 LABEL org.opencontainers.image.title="Family Finance" \
@@ -38,7 +45,9 @@ RUN pip install --no-cache-dir .
 COPY backend/app ./app
 COPY backend/migrations ./migrations
 COPY backend/alembic.ini ./
-RUN pip install --no-cache-dir --no-deps --force-reinstall .
+RUN pip install --no-cache-dir --no-deps --force-reinstall . \
+    && python -m pip uninstall --yes pip \
+    && rm -f /usr/local/lib/python3.13/ensurepip/_bundled/pip-*.whl
 
 # SPA bundle from stage 1 — served by app.main's fallback route.
 COPY --from=web /web/dist ./web

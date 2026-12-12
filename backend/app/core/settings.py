@@ -18,11 +18,12 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 
 Environment = Literal["dev", "ci", "prod"]
+UPLOAD_FORM_OVERHEAD_BYTES = 64 * 1024
 
 
 class Settings(BaseSettings):
@@ -41,6 +42,7 @@ class Settings(BaseSettings):
     options_file: Path | None = None
     backup_dir: Path | None = None
     backup_keep: int = 7
+    restore_upload_max_bytes: int = Field(default=512 * 1024 * 1024, gt=0)
     backup_interval_hours: float = 24.0  # 0 disables the scheduler
     # issue #70 job runner — scheduled feed sync cadence (Starling
     # allows ~1000 req/day; 4h is comfortably inside) and the tick

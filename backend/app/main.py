@@ -25,7 +25,7 @@ from app.core.health import (
     database_check,
 )
 from app.core.logging import RequestIdMiddleware, configure_logging
-from app.core.settings import Settings
+from app.core.settings import UPLOAD_FORM_OVERHEAD_BYTES, Settings
 from app.domain import appconfig, outbox, payroll_automation, vault
 from app.domain import banks as bankdom
 from app.persistence import backup
@@ -225,7 +225,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 sched.cancel()
             engine.dispose()
 
-    app = FastAPI(title="Family Finance", version=__version__, lifespan=lifespan)
+    app = FastAPI(
+        title="Family Finance",
+        version=__version__,
+        lifespan=lifespan,
+        max_body_size=settings.restore_upload_max_bytes + UPLOAD_FORM_OVERHEAD_BYTES,
+    )
     app.state.settings = settings
     from app.core.telemetry import RuntimeTelemetry
     app.state.telemetry = RuntimeTelemetry()

@@ -60,7 +60,7 @@ class ParsedRow:
     def __post_init__(self) -> None:
         fp = hashlib.sha1(
             f"{self.date.isoformat()}|{self.amount_pence}|"
-            f"{self.payee.strip().lower()}".encode()).hexdigest()[:16]
+            f"{self.payee.strip().lower()}".encode(), usedforsecurity=False).hexdigest()[:16]
         self.fingerprint = f"imp:{fp}"
 
 

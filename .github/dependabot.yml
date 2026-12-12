@@ -33,3 +33,11 @@ updates:
     schedule:
       interval: weekly
     labels: [area:devops, priority:p2]
+
+  - package-ecosystem: docker
+    directories: ["/", "/backend"]
+    target-branch: develop
+    assignees: [JoshJames04]
+    schedule:
+      interval: weekly
+    labels: [area:devops, priority:p2]
