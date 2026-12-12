@@ -18,6 +18,7 @@ from app.api import schemas
 from app.api.audit import emit
 from app.api.deps import ActorDep, HouseholdDep, SessionDep
 from app.api.payroll_scope import authorize_employment
+from app.core.settings import UPLOAD_FORM_OVERHEAD_BYTES
 from app.domain import financial_events, notifications, outbox, payrun, payslips, schedule
 from app.domain import overtime as overtime_domain
 from app.domain import payroll as payroll_domain
@@ -162,7 +163,9 @@ def _notify_review_needed(
         )
 
 
-@router.post("", response_model=schemas.PayslipOut, status_code=201)
+@router.post("", response_model=schemas.PayslipOut, status_code=201,
+             max_body_size=MAX_BYTES + UPLOAD_FORM_OVERHEAD_BYTES,
+             form_limits={"max_files": 1, "max_fields": 1})
 async def upload_payslip(
     emp_id: int,
     run_id: int,

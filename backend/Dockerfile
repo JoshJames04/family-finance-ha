@@ -1,7 +1,8 @@
 # Production image — built per-arch and pushed to GHCR by release.yml.
-FROM python:3.13-slim AS runtime
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS runtime
 
 RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends tesseract-ocr poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
@@ -29,7 +30,9 @@ RUN pip install --no-cache-dir .
 COPY app ./app
 COPY migrations ./migrations
 COPY alembic.ini ./
-RUN pip install --no-cache-dir --no-deps --force-reinstall .
+RUN pip install --no-cache-dir --no-deps --force-reinstall . \
+    && python -m pip uninstall --yes pip \
+    && rm -f /usr/local/lib/python3.13/ensurepip/_bundled/pip-*.whl
 
 USER ff
 EXPOSE 8099

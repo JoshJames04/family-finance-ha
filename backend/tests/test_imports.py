@@ -111,6 +111,35 @@ class TestDedup:
 
 
 class TestApi:
+    def test_preview_rejects_oversized_file(self, client: TestClient) -> None:
+        headers, account_id = self._setup(client)
+        response = client.post(
+            "/api/v1/imports/preview",
+            headers=headers,
+            data={"account_id": str(account_id), "fmt": "csv"},
+            files={"file": ("statement.csv", b"x" * (imports.MAX_FILE_BYTES + 1))},
+        )
+        assert response.status_code == 413
+        assert client.get("/api/v1/imports", headers=headers).json()["total"] == 0
+
+    def test_preview_rejects_oversized_stream_without_content_length(
+            self, client: TestClient) -> None:
+        headers, _ = self._setup(client)
+        multipart = iter((
+            b'--test\r\nContent-Disposition: form-data; name="file"; '
+            b'filename="statement.csv"\r\n\r\n',
+            b"x" * imports.MAX_FILE_BYTES,
+            b"x" * (128 * 1024),
+            b"\r\n--test--\r\n",
+        ))
+        response = client.post(
+            "/api/v1/imports/preview",
+            headers={**headers, "Content-Type": "multipart/form-data; boundary=test"},
+            content=multipart,
+        )
+        assert response.status_code == 413
+        assert client.get("/api/v1/imports", headers=headers).json()["total"] == 0
+
     @pytest.fixture()
     def client(self, tmp_path: Path) -> Iterator[TestClient]:
         settings = Settings.load({"FF_DATA_DIR": str(tmp_path)})

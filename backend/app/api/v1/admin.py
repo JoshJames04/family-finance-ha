@@ -7,6 +7,9 @@ and writes the pending-restore marker the next boot applies.
 
 from __future__ import annotations
 
+import shutil
+from itertools import count
+
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
@@ -87,27 +90,37 @@ def download_backup(name: str, request: Request) -> FileResponse:
 
 
 @router.post("/restore/upload", response_model=schemas.RestoreAccepted,
-             status_code=202)
+             status_code=202, form_limits={"max_files": 1, "max_fields": 1})
 def upload_restore(file: UploadFile, request: Request,
                    household: HouseholdDep, session: SessionDep,
                    actor: ActorDep) -> schemas.RestoreAccepted:
     """Accept a snapshot file, verify integrity, and queue the restore
     for next boot (issue #328)."""
     settings = _settings(request)
+    if file.size is not None and file.size > settings.restore_upload_max_bytes:
+        raise HTTPException(413, "Backup exceeds restore upload size limit")
     # Uploads live under ``pending/`` — ``list_snapshots`` only scans
     # the backup dir itself, so a restore payload can never be
     # mistaken for a real backup (issue #342).
     pending_dir = settings.resolved_backup_dir / backup.PENDING_DIR
     pending_dir.mkdir(parents=True, exist_ok=True)
-    seq = 0
-    while (dest := pending_dir / backup.next_name(seq=seq)).exists():
-        seq += 1
-    dest.write_bytes(file.file.read())
-    if not backup.verify_snapshot(dest):
+    for seq in count():
+        dest = pending_dir / backup.next_name(seq=seq)
+        try:
+            output = dest.open("xb")
+        except FileExistsError:
+            continue
+        break
+    try:
+        with output:
+            shutil.copyfileobj(file.file, output, length=1024 * 1024)
+        if not backup.verify_snapshot(dest):
+            raise HTTPException(422, "file is not a valid snapshot")
+        backup.request_restore(
+            settings.restore_marker, f"{backup.PENDING_DIR}/{dest.name}")
+    except Exception:
         dest.unlink(missing_ok=True)
-        raise HTTPException(422, "file is not a valid snapshot")
-    backup.request_restore(
-        settings.restore_marker, f"{backup.PENDING_DIR}/{dest.name}")
+        raise
     emit(session, household.id, actor, "restore_uploaded", "database",
          0, {"snapshot": dest.name})
     return schemas.RestoreAccepted(name=dest.name)

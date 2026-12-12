@@ -29,6 +29,13 @@ release pipeline (multi-arch GHCR image + GitHub release).
 ### Changed
 
 - Updated frontend dependencies (#685).
+- Updated the cryptography dependency (#682).
+
+### Security
+
+- Patched the add-on's base packages and added an image vulnerability check to CI.
+- Limited statement, payslip and restore uploads before multipart parsing, and
+  prevented Home Assistant integration requests from following redirects.
 
 ## [1.6.0] - 2026-12-01
 

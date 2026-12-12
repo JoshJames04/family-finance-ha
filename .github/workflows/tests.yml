@@ -12,7 +12,9 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Detect backend presence
         id: check
         run: |
@@ -22,7 +24,7 @@ jobs:
             echo "present=no" >> "$GITHUB_OUTPUT"
             echo "::notice::No backend/ found - skipping backend job"
           fi
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         if: steps.check.outputs.present == 'yes'
         with:
           python-version: '3.13'
@@ -54,7 +56,7 @@ jobs:
         if: steps.check.outputs.present == 'yes'
         working-directory: backend
         run: python scripts/verify_restore.py
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: steps.check.outputs.present == 'yes'
         with:
           node-version: '22'
@@ -70,11 +72,13 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.13'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
           cache: npm
@@ -95,11 +99,13 @@ jobs:
     # on every PR (the multi-arch matrix stays in release.yml).
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build add-on image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Dockerfile
@@ -114,7 +120,7 @@ jobs:
           done
           curl -sf http://localhost:8099/ | grep -qi "html"
       - name: Build arm64 add-on image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Dockerfile
@@ -133,11 +139,30 @@ jobs:
           curl -sf http://localhost:8100/readyz
           curl -sf http://localhost:8100/ | grep -qi html
           curl -sf http://localhost:8100/api/v1/version
+      - name: Audit both add-on images for fixable high and critical vulnerabilities
+        run: |
+          set -euo pipefail
+          tool_dir="$(mktemp -d)"
+          trap 'rm -rf "$tool_dir"' EXIT
+          archive="$tool_dir/trivy.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz \
+            --output "$archive"
+          printf '%s  %s\n' c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 "$archive" \
+            | sha256sum --check --status
+          tar -xzf "$archive" -C "$tool_dir" trivy
+          for image in ff:ci ff:ci-arm64; do
+            "$tool_dir/trivy" image --image-src docker --scanners vuln \
+              --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 \
+              --no-progress --disable-telemetry "$image"
+          done
 
   frontend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Detect frontend presence
         id: check
         run: |
@@ -147,7 +172,7 @@ jobs:
             echo "present=no" >> "$GITHUB_OUTPUT"
             echo "::notice::No frontend/ found - skipping frontend job"
           fi
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: steps.check.outputs.present == 'yes'
         with:
           node-version: '22'
@@ -179,7 +204,9 @@ jobs:
           - "pytest-homeassistant-custom-component==0.13.310"
           - "pytest-homeassistant-custom-component"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Detect integration presence
         id: check
         run: |
@@ -189,7 +216,7 @@ jobs:
             echo "present=no" >> "$GITHUB_OUTPUT"
             echo "::notice::No custom_components found - skipping HA job"
           fi
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         if: steps.check.outputs.present == 'yes'
         with:
           python-version: '3.13'
@@ -206,7 +233,9 @@ jobs:
     # HACS custom-repository installability (issue #105).
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Detect integration presence
         id: check
         run: |
@@ -226,7 +255,9 @@ jobs:
     # Every schema change must prove upgrade AND downgrade on a scratch DB.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Detect migrations presence
         id: check
         run: |
@@ -236,7 +267,7 @@ jobs:
             echo "present=no" >> "$GITHUB_OUTPUT"
             echo "::notice::No migrations found - skipping migrations job"
           fi
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         if: steps.check.outputs.present == 'yes'
         with:
           python-version: '3.13'

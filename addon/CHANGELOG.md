@@ -17,6 +17,11 @@
 
 - Updated frontend dependencies.
 
+### Security
+
+- Patched the add-on's base packages and limited upload request sizes.
+- The Home Assistant integration requires its final API URL and rejects redirects.
+
 ## 1.6.0
 
 ### Added
