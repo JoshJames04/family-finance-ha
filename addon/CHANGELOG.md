@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 1.6.1
+
+### Fixed
+
+- Link a supported Home Assistant electricity meter automatically and manage it
+  from the Energy page. Update the Home Assistant integration to 1.6.1 as well.
+- Preserve distinct bank transaction IDs in OFX imports.
+- Post only the unpaid remainder of a matched bill occurrence.
+- Show opening balances and dated cash movements in forecasts and include bills
+  moved into the selected scenario horizon.
+
+### Changed
+
+- Updated frontend dependencies.
+
 ## 1.6.0
 
 ### Added
