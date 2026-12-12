@@ -56,7 +56,8 @@ tax corrections, loan attribution, and seasonal actual versus committed budgets.
   payday intelligence and overdraft risk warnings. Salary is projected from
   the employment's payday rule — no run needed — using effective salary/tax
   configuration and regular deductions, into the account it is
-  paid into. Account and scenario forecasts include only outstanding amounts
+  paid into. Shifting a bill into a scenario horizon includes its outstanding amount even when its original due date falls outside the displayed period.
+  Account and scenario forecasts include only outstanding amounts
   after matching; received salary and paid bills are not projected again.
   The balance chart starts with the selected account's opening balance.
   Each future point shows its daily net scheduled change and closing balance.
