@@ -11,6 +11,25 @@ release pipeline (multi-arch GHCR image + GitHub release).
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-12
+
+### Fixed
+
+- Automatically link a single supported Home Assistant electricity meter and
+  manage the link from Energy. Show measured usage before a tariff is set (#680).
+- Preserve distinct bank transaction IDs when importing OFX statements and let
+  reviewers link a bank ID to an existing imported transaction (#650).
+- Post only the unpaid remainder of a bill. Skip ledger entries for fully
+  prepaid or written-off occurrences and retain the identity of rescheduled bills (#651).
+- Show the opening balance and daily scheduled movements on account forecasts.
+  Place future transactions on their actual dates (#634, #644).
+- Include bills moved into the selected scenario horizon and refresh results
+  when the scenario or horizon changes (#632).
+
+### Changed
+
+- Updated frontend dependencies (#685).
+
 ## [1.6.0] - 2026-12-01
 
 ### Added
