@@ -3,14 +3,17 @@ duplicate prevention."""
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
+from datetime import date
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.family_finance.api import (
     FamilyFinanceAuthError,
+    FamilyFinanceClient,
     FamilyFinanceError,
 )
 from custom_components.family_finance.const import (
@@ -22,6 +25,22 @@ VALID = {
     "url": "http://family-finance.local:8099",
     "household_id": 1,
 }
+
+
+@pytest.mark.parametrize("method", ["get", "post"])
+async def test_client_rejects_redirect_without_forwarding_service_token(method: str) -> None:
+    session = MagicMock()
+    request = getattr(session, method)
+    request.return_value.__aenter__.return_value.status = 307
+    client = FamilyFinanceClient(session, {**VALID, "token": "test-token"})
+
+    with pytest.raises(FamilyFinanceError, match="HTTP 307"):
+        if method == "get":
+            await client.async_validate()
+        else:
+            await client.async_add_transaction(1, date(2026, 12, 12), -100, "Example")
+
+    assert request.call_args.kwargs["allow_redirects"] is False
 
 
 async def _start(hass: HomeAssistant):

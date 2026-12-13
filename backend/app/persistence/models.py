@@ -458,6 +458,17 @@ class StatementImport(TimestampMixin, Base):
                                                             nullable=True)
 
 
+class StatementBankIdentity(Base):
+    """A reviewed OFX identity for a previously unidentified imported transaction."""
+    __tablename__ = "statement_bank_identity"
+    transaction_id: Mapped[int] = mapped_column(
+        ForeignKey("transaction.id"), primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("account.id"), nullable=False)
+    bank_ref: Mapped[str] = mapped_column(String(68), nullable=False)
+    import_id: Mapped[int] = mapped_column(ForeignKey("statement_import.id"), nullable=False)
+    __table_args__ = (UniqueConstraint("account_id", "bank_ref", name="uq_statement_bank_ref"),)
+
+
 class BudgetPeriodType(enum.StrEnum):
     monthly = "monthly"
     annual = "annual"
@@ -1067,6 +1078,7 @@ class ExpectedMovement(Base):
         ForeignKey("household.id"), nullable=False, index=True)
     account_id: Mapped[int | None] = mapped_column(
         ForeignKey("account.id"), nullable=True, index=True)
+    original_expected_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     expected_date: Mapped[date_t] = mapped_column(Date, nullable=False)
     amount_pence: Mapped[int] = mapped_column(Integer, nullable=False)
     label: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -2270,6 +2282,7 @@ class EnergyReading(Base):
     wh: Mapped[int] = mapped_column(Integer, nullable=False)
     source: Mapped[str] = mapped_column(String(30), nullable=False,
                                         default="manual")
+    meter_entity: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
 
 class EnergyConfig(TimestampMixin, Base):
@@ -2286,6 +2299,9 @@ class EnergyConfig(TimestampMixin, Base):
         String(200), nullable=True)
     budget_category_id: Mapped[int | None] = mapped_column(
         ForeignKey("category.id"), nullable=True)
+
+    auto_link: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="1")
+    discovery_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
 
     budget_category: Mapped[Category | None] = relationship()
 

@@ -56,8 +56,13 @@ tax corrections, loan attribution, and seasonal actual versus committed budgets.
   payday intelligence and overdraft risk warnings. Salary is projected from
   the employment's payday rule — no run needed — using effective salary/tax
   configuration and regular deductions, into the account it is
-  paid into. Account and scenario forecasts include only outstanding amounts
+  paid into. Shifting a bill into a scenario horizon includes its outstanding amount even when its original due date falls outside the displayed period.
+  Account and scenario forecasts include only outstanding amounts
   after matching; received salary and paid bills are not projected again.
+  The balance chart starts with the selected account's opening balance.
+  Each future point shows its daily net scheduled change and closing balance.
+  A scheduled transfer to a bills space reduces the source account on the
+  transfer date. Bills paid by that space appear in its own forecast.
 - **UK payroll** — salary history, overtime (configurable multipliers), PAYE,
   National Insurance, student loans, pension and payslip reconciliation.
   Overtime is grouped into Monday–Sunday weekly sheets, including historical
@@ -96,7 +101,7 @@ tax corrections, loan attribution, and seasonal actual versus committed budgets.
   the signed-in member's current salary payment account. Missing or ambiguous
   salary destinations prompt for an account instead of guessing.
 
-Manual energy entries represent the kWh consumed on the selected day. Goal progress and energy panels show a retry when a read fails. Subscription summary figures cover active services across both register tabs.
+With the Family Finance integration, Energy automatically links a single Home Assistant grid import meter. Use **Energy → Manage meter** to pick a source or turn imports off. Manual energy entries represent the kWh consumed on the selected day. Goal progress and energy panels show a retry when a read fails. Subscription summary figures cover active services across both register tabs.
 
 ## Architecture at a glance
 

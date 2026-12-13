@@ -164,8 +164,11 @@ async def auth_middleware(
     # Recognise the same machine credential for standalone HA integration reads.
     # Its grant context never borrows the legacy X-Profile-Id header.
     if (not settings.ingress and getattr(request.state, "profile_id", None) is None
-            and request.method == "GET"
-            and path in {"/api/v1/integration/events", "/api/v1/integration/items"}):
+            and (request.method, path) in {
+                ("GET", "/api/v1/integration/events"),
+                ("GET", "/api/v1/integration/items"),
+                ("POST", "/api/v1/energy/config/discovery"),
+            }):
         expected = settings.admin_token.get_secret_value() if settings.admin_token else ""
         given = request.headers.get("x-admin-token", "")
         request.state.service_authenticated = bool(
@@ -213,7 +216,8 @@ def _bootstrap_open(engine) -> bool:  # type: ignore[no-untyped-def]
 def _service_route(method: str, path: str) -> bool:
     """HA's shared read contract plus its explicit statistics ingest endpoint."""
     if method == "POST":
-        return (path in {"/api/v1/energy/readings", "/api/v1/transactions"}
+        return (path in {"/api/v1/energy/readings", "/api/v1/energy/config/discovery",
+                         "/api/v1/transactions"}
                 or re.fullmatch(r"/api/v1/employments/[0-9]+/overtime-entries", path) is not None)
     if method != "GET":
         return False

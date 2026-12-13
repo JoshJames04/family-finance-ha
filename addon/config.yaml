@@ -1,5 +1,5 @@
 name: Family Finance
-version: "1.6.0"
+version: "1.6.1"
 slug: family_finance
 description: >-
   Self-hosted household finance for Home Assistant — budgets, forecasts,
@@ -28,10 +28,12 @@ options:
   local_category_auto_apply_accounts: ""
   admin_token: ""
   backup_dir: ""
+  restore_upload_max_bytes: 536870912
   starling_webhook_public_key: ""
 schema:
   local_category_suggestions: bool
   local_category_auto_apply_accounts: "str?"
   admin_token: "str?"
   backup_dir: "str?"
+  restore_upload_max_bytes: "int?"
   starling_webhook_public_key: "str?"

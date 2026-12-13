@@ -71,6 +71,7 @@ jobs; the last three are manual evidence.
 | Migration dry-run | Run the graph-aware scratch migration roundtrip in `tools/release_gate.py`; rehearse on a verified database copy as described below | clean both directions |
 | Backup verified | `POST /api/v1/admin/backups`, then confirm the snapshot appears in `GET /api/v1/admin/backups` and `verify_snapshot` passes | listed + verifiable |
 | Forbidden-file / secret scan | CI `forbidden-files`, `secret-scan` jobs | green — no workbook data, no credentials |
+| Add-on image vulnerability scan | CI `image` job | amd64 and arm64 have no high or critical findings with an available fix |
 | Diff review | `gh pr create -B main -H develop` | aggregate diff reviewed, no surprises |
 
 ### Graph-aware migration dry-run

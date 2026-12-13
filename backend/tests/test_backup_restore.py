@@ -180,6 +180,19 @@ def test_historical_restore_migrates_only_the_staged_copy(tmp_path, monkeypatch)
 
 
 class TestAdminEndpoints:
+    def test_restore_upload_respects_configured_limit(self, tmp_path: Path) -> None:
+        settings = _settings(tmp_path, FF_RESTORE_UPLOAD_MAX_BYTES="1024")
+        with TestClient(create_app(settings)) as client:
+            hid = client.post("/api/v1/households", json={"name": "H1"}).json()["id"]
+            response = client.post(
+                "/api/v1/admin/restore/upload",
+                headers={"X-Household-Id": str(hid), **ADMIN},
+                files={"file": ("snap.db", b"x" * 1025)},
+            )
+        assert response.status_code == 413
+        assert not settings.restore_marker.exists()
+        assert not (settings.resolved_backup_dir / backup.PENDING_DIR).exists()
+
     @pytest.fixture()
     def client(self, tmp_path: Path) -> Iterator[TestClient]:
         with TestClient(create_app(_settings(tmp_path))) as c:

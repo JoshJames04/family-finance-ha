@@ -46,12 +46,13 @@ class FamilyFinanceClient:
                 f"{self._base}{path}",
                 headers=self._headers,
                 timeout=aiohttp.ClientTimeout(total=API_TIMEOUT),
+                allow_redirects=False,
             ) as resp:
                 if resp.status in (401, 403):
                     raise FamilyFinanceAuthError(
                         f"auth rejected ({resp.status})", status=resp.status
                     )
-                if resp.status >= 400:
+                if resp.status >= 300:
                     raise FamilyFinanceError(f"HTTP {resp.status}", status=resp.status)
                 return await resp.json()
         except aiohttp.ClientError as exc:
@@ -64,12 +65,13 @@ class FamilyFinanceClient:
                 headers=self._headers,
                 json=payload,
                 timeout=aiohttp.ClientTimeout(total=API_TIMEOUT),
+                allow_redirects=False,
             ) as resp:
                 if resp.status in (401, 403):
                     raise FamilyFinanceAuthError(
                         f"auth rejected ({resp.status})", status=resp.status
                     )
-                if resp.status >= 400:
+                if resp.status >= 300:
                     raise FamilyFinanceError(f"HTTP {resp.status}", status=resp.status)
                 return await resp.json()
         except aiohttp.ClientError as exc:
@@ -154,13 +156,28 @@ class FamilyFinanceClient:
                 return items
         raise FamilyFinanceError("item discovery exceeds the supported limit")
 
+    @property
+    def has_service_token(self) -> bool:
+        return "X-Admin-Token" in self._headers
+
     async def async_energy_config(self) -> dict[str, Any]:
         return await self._get("/api/v1/energy/config")
 
-    async def async_record_energy(self, day: date, wh: int) -> dict[str, Any]:
+    async def async_discover_energy(
+        self, status: str, meter: str | None = None, *, checked_meter: str | None = None
+    ) -> dict[str, Any]:
+        return await self._post(
+            "/api/v1/energy/config/discovery",
+            {"status": status, "meter_entity": meter, "checked_meter": checked_meter},
+        )
+
+    async def async_record_energy(
+        self, day: date, wh: int, meter: str | None = None
+    ) -> dict[str, Any]:
         return await self._post(
             "/api/v1/energy/readings",
-            {"date": day.isoformat(), "wh": wh, "source": "ha_statistics"},
+            {"date": day.isoformat(), "wh": wh, "source": "ha_statistics",
+             "meter_entity": meter},
         )
 
     async def async_fetch_summary(self) -> dict[str, Any]:
