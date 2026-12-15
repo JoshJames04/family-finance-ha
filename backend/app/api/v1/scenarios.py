@@ -59,11 +59,15 @@ def _scope(session: Session, hid: int, profile: UserProfile | None,
                     accounts.update([transfer.source_account_id, transfer.dest_account_id])
     if isinstance(option, changes.Salary):
         emp = session.get(Employment, option.employer_id)
-        if not emp or emp.household_id != hid or not rbac.visible(emp.profile_id, profile):
-            raise HTTPException(404, "Employer unavailable")
-        if creating and (emp.employment_type == "piecework" or not aid
-                         or emp.paid_into_account_id != aid or not emp.payday_rule):
-            raise HTTPException(422, "Set a salaried job, payday and receiving account first")
+        if emp is None:
+            if creating or aid is None:
+                raise HTTPException(404, "Employer unavailable")
+        else:
+            if emp.household_id != hid or not rbac.visible(emp.profile_id, profile):
+                raise HTTPException(404, "Employer unavailable")
+            if creating and (emp.employment_type == "piecework" or not aid
+                             or emp.paid_into_account_id != aid or not emp.payday_rule):
+                raise HTTPException(422, "Set a salaried job, payday and receiving account first")
     if isinstance(option, changes.Funding):
         rule = session.get(TransferRule, option.rule_id)
         # An old layer can outlive its transfer. Keep checking the saved
