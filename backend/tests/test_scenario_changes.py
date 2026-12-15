@@ -95,7 +95,7 @@ def test_payroll_only_replaces_projected_net(session, household, mode, value, po
 
 
 def test_transfer_remains_balanced(session, household):
-    _, account, _ = employment(session, household)
+    _, account, profile = employment(session, household)
     pot = Account(household_id=household.id, type="joint", opening_date=TODAY, name="Bills")
     session.add(pot)
     session.flush()
@@ -126,6 +126,46 @@ def test_transfer_remains_balanced(session, household):
         result = scenario.run(session, s, a, 25, TODAY)
         assert result.projection.days[-1].balance_pence == sign * 5000
         assert result.baseline.days[-1].balance_pence == sign * 12000
+
+    from fastapi import HTTPException
+
+    from app.api.v1.scenarios import _check_layer, _scope
+
+    option = Funding(type="funding", rule_id=rule.id, pence=5000)
+    session.delete(rule)
+    session.flush()
+    _check_layer(session, s, profile)
+    with pytest.raises(HTTPException):
+        _check_layer(session, s, None)
+    with pytest.raises(HTTPException):
+        _scope(session, household.id, profile, account.id, None, option, creating=True)
+
+
+def test_salary_preview_beyond_published_rules(session, household):
+    today = date(2030, 4, 10)
+    emp, account, _ = employment(session, household, start=today)
+    run = payrun.generate(
+        session,
+        emp,
+        start=today,
+        end=date(2030, 4, 30),
+        pay_date=date(2030, 4, 28),
+        allow_stale_rules=True,
+    )
+    schedule.rematerialize_payroll_run(session, run, today=today)
+    s = scenario.create_scenario(session, household.id, "Next year")
+    scenario.add_op(
+        session,
+        s,
+        kind=ScenarioOpKind.add,
+        label="Raise",
+        expected_date=today,
+        account_id=account.id,
+        options=Salary(type="salary", employer_id=emp.id, mode="percent", value=1000),
+    )
+    result = scenario.run(session, s, account, 30, today)
+    assert result.projection.days[-1].balance_pence > run.net_pence
+    assert result.baseline.days[-1].balance_pence == run.net_pence
 
 
 def test_negative_salary():

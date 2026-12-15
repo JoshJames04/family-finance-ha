@@ -212,6 +212,7 @@ def salary_rows(
             unpaid_leave_pence=snapshot.get(
                 "unpaid_leave_fixed_pence", -component(PayrollComponentKind.unpaid_leave)
             ),
+            allow_stale_rules=True,
             preview=payrun.SalaryPreview(
                 change.adjusted if isinstance(change, Salary) else int, gross_delta, tax_delta
             ),

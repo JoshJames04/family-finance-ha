@@ -66,11 +66,17 @@ def _scope(session: Session, hid: int, profile: UserProfile | None,
             raise HTTPException(422, "Set a salaried job, payday and receiving account first")
     if isinstance(option, changes.Funding):
         rule = session.get(TransferRule, option.rule_id)
-        if not rule or rule.household_id != hid:
-            raise HTTPException(404, "Transfer unavailable")
-        if creating and (not rule.active or aid != rule.source_account_id):
-            raise HTTPException(422, "Select an active transfer and its source")
-        accounts.update([rule.source_account_id, rule.dest_account_id])
+        # An old layer can outlive its transfer. Keep checking the saved
+        # account so its owner can remove it without authorising a new one.
+        if rule is None:
+            if creating or aid is None:
+                raise HTTPException(404, "Transfer unavailable")
+        else:
+            if rule.household_id != hid:
+                raise HTTPException(404, "Transfer unavailable")
+            if creating and (not rule.active or aid != rule.source_account_id):
+                raise HTTPException(422, "Select an active transfer and its source")
+            accounts.update([rule.source_account_id, rule.dest_account_id])
     for account_id in accounts:
         if (account_id is not None and get_account(session, hid, account_id, profile).archived
                 and creating):
