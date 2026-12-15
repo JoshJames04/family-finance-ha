@@ -20,8 +20,12 @@ execFileSync(
   { cwd: join(root, "..", "backend"), stdio: "inherit" },
 );
 
-execFileSync(
-  "npx",
-  ["openapi-typescript", "../backend/openapi.json", "-o", "src/api/schema.d.ts"],
-  { cwd: root, stdio: "inherit", shell: process.platform === "win32" },
-);
+const generator = join(root, "scripts", "generator");
+// Use the same npm CLI as the calling script, including on Windows.
+execFileSync(process.execPath, [process.env.npm_execpath, "ci", "--ignore-scripts"], {
+  cwd: generator, stdio: "inherit",
+});
+execFileSync(process.execPath, [
+  join(generator, "node_modules/openapi-typescript/bin/cli.js"),
+  "../backend/openapi.json", "-o", "src/api/schema.d.ts",
+], { cwd: root, stdio: "inherit" });
