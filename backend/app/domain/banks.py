@@ -21,7 +21,7 @@ from cryptography.exceptions import InvalidTag
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.domain import appconfig, banking_events, vault
+from app.domain import appconfig, banking_events, discovery, vault
 from app.domain import sync as syncdom
 from app.domain.vault import Keyring, VaultError
 from app.persistence.models import (
@@ -112,6 +112,11 @@ def connect(session: Session, household_id: int,
         conn.vault_ref = vault_ref(provider, conn.id)
     vault.store(session, household_id, conn.vault_ref,
                 token.encode(), ring)
+    if existing is not None and conn.status in (ConnStatus.revoked, ConnStatus.pending):
+        for mapping in session.scalars(select(BankAccountMapping).where(
+                BankAccountMapping.connection_id == conn.id,
+                BankAccountMapping.status == MappingStatus.linked)):
+            discovery.recheck_mapping(session, conn, mapping)
     conn.status = ConnStatus.connected
     conn.scopes = " ".join(sorted(info.scopes))
     conn.label = label or info.label or conn.label

@@ -134,6 +134,8 @@ def discover(session: Session, conn: BankConnection,
             session.add(m)
             rows.append(m)
         else:
+            if m.status == MappingStatus.closed:
+                recheck_mapping(session, conn, m)
             old_label = m.external_label
             m.external_label = d.label          # rename propagates
             m.external_kind = d.kind
@@ -164,6 +166,33 @@ def discover(session: Session, conn: BankConnection,
     return rows
 
 
+def _conflicts(session: Session, connection: BankConnection,
+               mapping: BankAccountMapping, account_id: int) -> bool:
+    other = select(BankAccountMapping.id).join(BankConnection).where(
+        BankAccountMapping.id != mapping.id,
+        BankAccountMapping.household_id == mapping.household_id,
+        BankAccountMapping.status == MappingStatus.linked,
+        BankConnection.status.in_([ConnStatus.connected, ConnStatus.degraded]),
+    )
+    if connection.provider == BankProvider.enable_banking:
+        conflict = other.where(
+            (BankAccountMapping.account_id == account_id)
+            | ((BankConnection.provider == BankProvider.enable_banking)
+               & (BankAccountMapping.external_uid == mapping.external_uid)))
+    else:
+        conflict = other.where(BankAccountMapping.account_id == account_id,
+                               BankConnection.provider == BankProvider.enable_banking)
+    return session.scalar(conflict.limit(1)) is not None
+
+
+def recheck_mapping(session: Session, conn: BankConnection,
+                    mapping: BankAccountMapping) -> None:
+    """A replacement feed may now own the account. Require a fresh choice."""
+    if mapping.account_id is not None and _conflicts(session, conn, mapping, mapping.account_id):
+        mapping.account_id = None
+        mapping.status = MappingStatus.proposed
+
+
 def link(session: Session, mapping: BankAccountMapping,
          account: Account) -> None:
     """User confirms a mapping to an existing internal account."""
@@ -171,25 +200,10 @@ def link(session: Session, mapping: BankAccountMapping,
         raise DiscoveryError("account belongs to another household")
     connection = session.get(BankConnection, mapping.connection_id)
     if connection and mapping.id is not None:
-        # A second feed could restamp the opening balance of an unrelated
-        # account. A renewed consent uses the existing mapping instead.
-        other = select(BankAccountMapping.id).join(BankConnection).where(
-            BankAccountMapping.id != mapping.id,
-            BankAccountMapping.household_id == mapping.household_id,
-            BankAccountMapping.status == MappingStatus.linked,
-            BankConnection.status.in_([ConnStatus.connected, ConnStatus.degraded]),
-        )
-        if connection.provider == BankProvider.enable_banking:
-            if mapping.status == MappingStatus.closed or connection.status == ConnStatus.revoked:
-                raise DiscoveryError("Renew bank consent and discover accounts first")
-            conflict = other.where(
-                (BankAccountMapping.account_id == account.id)
-                | ((BankConnection.provider == BankProvider.enable_banking)
-                   & (BankAccountMapping.external_uid == mapping.external_uid)))
-        else:
-            conflict = other.where(BankAccountMapping.account_id == account.id,
-                                   BankConnection.provider == BankProvider.enable_banking)
-        if session.scalar(conflict.limit(1)) is not None:
+        if connection.provider == BankProvider.enable_banking and (
+                mapping.status == MappingStatus.closed or connection.status == ConnStatus.revoked):
+            raise DiscoveryError("Renew bank consent and discover accounts first")
+        if _conflicts(session, connection, mapping, account.id):
             raise DiscoveryError("Already linked to an active bank feed. Disconnect it first.")
     mapping.account_id = account.id
     mapping.status = MappingStatus.linked

@@ -19,7 +19,9 @@ from app.integrations.starling import UpstreamError, starling_fetch
 from app.persistence.models import (
     Account,
     BankConnection,
+    BankProvider,
     ConnStatus,
+    MappingStatus,
     MergeCandidate,
     SyncCursor,
     Transaction,
@@ -247,3 +249,45 @@ def test_http_rate_limit_redacted(monkeypatch):
         eb._get("private", "application")
     assert exc.value.retry_after == 300
     assert str(exc.value) == "HTTP 429"
+
+
+@pytest.mark.parametrize("old_provider", list(BankProvider))
+@pytest.mark.parametrize("reopen", ["rotate", "discover"])
+def test_replacement_feed_prevents_automatic_relink(
+    old_provider, reopen, session, household, tmp_path
+):
+    ring = vault.keyring(Settings.load({"FF_DATA_DIR": str(tmp_path)}))
+    account = Account(
+        household_id=household.id, name="Current", type="personal", opening_date=date(2026, 3, 1)
+    )
+    session.add(account)
+    session.flush()
+
+    def validate(_):
+        return banks.TokenInfo(banks.REQUIRED_SCOPES)
+
+    class Client:
+        def accounts(self, token):
+            return [discovery.DiscoveredAccount(token, token)]
+
+    def attach(provider):
+        key = provider.value
+        conn = banks.connect(session, household.id, provider, key, validate, ring)
+        (mapping,) = discovery.discover(session, conn, Client(), key)
+        discovery.link(session, mapping, account)
+        return conn, mapping
+
+    old, mapping = attach(old_provider)
+    if reopen == "rotate":
+        banks.disconnect(session, old, ring)
+    else:
+        mapping.status = MappingStatus.closed
+    _, replacement = attach(next(p for p in BankProvider if p != old_provider))
+    if reopen == "rotate":
+        banks.rotate(session, old, "new", validate, ring)
+    else:
+        discovery.discover(session, old, Client(), old_provider.value)
+    assert mapping.status == MappingStatus.proposed and mapping.account_id is None
+    assert replacement.status == MappingStatus.linked and replacement.account_id == account.id
+    with pytest.raises(discovery.DiscoveryError):
+        discovery.link(session, mapping, account)
