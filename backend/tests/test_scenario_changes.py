@@ -249,6 +249,34 @@ def test_temporary_estimate_does_not_touch_other_employer(session, household):
     assert before == [(m.id, m.amount_pence) for m in session.scalars(select(ExpectedMovement))]
 
 
+def test_salary_cleanup_after_employer_removed(session, household):
+    from fastapi import HTTPException
+
+    from app.api.v1.scenarios import _scope, delete_op, list_ops
+
+    _, account, profile = employment(session, household)
+    options = Salary(type="salary", employer_id=123456, mode="delta", value=1000)
+    s = scenario.create_scenario(session, household.id, "Old job")
+    op = scenario.add_op(
+        session,
+        s,
+        kind=ScenarioOpKind.add,
+        label="Old job",
+        account_id=account.id,
+        expected_date=TODAY,
+        options=options,
+    )
+    with pytest.raises(HTTPException):
+        _scope(session, household.id, profile, account.id, None, options, creating=True)
+    with pytest.raises(HTTPException):
+        list_ops(s.id, household, session, None)
+    assert list_ops(s.id, household, session, profile)[0].id == op.id
+    delete_op(s.id, op.id, household, session, "test", profile)
+    session.flush()
+    session.expire(s)
+    assert not list_ops(s.id, household, session, profile)
+
+
 def test_missing_inputs_and_private_scope(session, household):
     from fastapi import HTTPException
 
