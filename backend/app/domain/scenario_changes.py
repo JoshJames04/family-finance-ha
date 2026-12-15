@@ -165,12 +165,23 @@ def funding_rows(
 
 
 def salary_rows(
-    session: Session, emp: Employment, ops: list[ScenarioOp], start: date, end: date
+    session: Session,
+    emp: Employment,
+    ops: list[ScenarioOp],
+    start: date,
+    end: date,
+    *,
+    shifted_ids: tuple[int, ...] = (),
 ) -> list[tuple[ExpectedMovement, int]]:
     """Reprice scheduled forecasts in statutory order, carrying PAYE deltas per year."""
     from app.domain.schedule import _employment_net_estimate
     from app.persistence.models import ExpectedMatch
 
+    # Shifted receipts keep their original pay date for salary eligibility.
+    # Avoid pulling unrelated overdue pay into the cumulative calculation.
+    in_scope = (ExpectedMovement.expected_date > start) & (ExpectedMovement.expected_date <= end)
+    if shifted_ids:
+        in_scope |= ExpectedMovement.id.in_(shifted_ids)
     rows = list(
         session.execute(
             select(PayrollRun, ExpectedMovement)
@@ -181,8 +192,7 @@ def salary_rows(
                 ExpectedMovement.source_type == ExpectedSource.payroll_run,
                 ExpectedMovement.account_id == emp.paid_into_account_id,
                 ExpectedMovement.dismissed_at.is_(None),
-                ExpectedMovement.expected_date > start,
-                ExpectedMovement.expected_date <= end,
+                in_scope,
             )
         )
     )
@@ -255,8 +265,7 @@ def salary_rows(
             ExpectedMovement.account_id == emp.paid_into_account_id,
             ExpectedMovement.dismissed_at.is_(None),
             ~ExpectedMovement.id.in_(select(ExpectedMatch.movement_id)),
-            ExpectedMovement.expected_date > start,
-            ExpectedMovement.expected_date <= end,
+            in_scope,
         )
     ):
         change = next((details(o) for o in ops if active(o, estimate.expected_date)), None)
