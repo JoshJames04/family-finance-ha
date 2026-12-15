@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.domain import payrun
+from app.domain import payrun, transfer_rules
 from app.domain.payroll_rebuild import _forecast_calendar, protected_run_ids
 from app.domain.projection import _movement_rows
 from app.persistence.models import (
@@ -120,7 +120,6 @@ def funding_rows(
                 ExpectedMovement.account_id.in_(accounts),
                 ExpectedMovement.expected_date > start,
                 ExpectedMovement.expected_date <= end,
-                ExpectedMovement.dismissed_at.is_(None),
             )
             .order_by(ExpectedMovement.expected_date)
         )
@@ -128,7 +127,7 @@ def funding_rows(
     amounts = {
         mid: amount
         for aid in accounts
-        for mid, _, amount in _movement_rows(session, aid, start, end)
+        for mid, _, amount in _movement_rows(session, aid, start, end, include_zero=True)
     }
     by_key = {(m.account_id, m.expected_date): m for m in rows}
     pairs = []
@@ -138,13 +137,31 @@ def funding_rows(
         credit = by_key.get((accounts[1], debit.expected_date))
         if (
             credit
-            and debit.amount_pence < 0
+            and debit.amount_pence <= 0
             and debit.amount_pence == -credit.amount_pence
             and amounts.get(debit.id) == debit.amount_pence
             and amounts.get(credit.id) == credit.amount_pence
         ):
             pairs.append((debit, credit))
-    return pairs
+    # The scheduler skips fixed zero shares (evaluate returns None).
+    # Reconstruct only their scheduled dates in memory, never a dismissed,
+    # settled or incomplete pair, and never a missing estimate.
+    raw = json.loads(rule.amount_spec)
+    if raw.get("kind") == "fixed" and raw.get("effective_amounts"):
+        present = {m.expected_date for m in rows}
+        for day in transfer_rules.occurrences(rule, end, start, session=session):
+            if (
+                day > start
+                and day not in present
+                and transfer_rules.fixed_amount_at(rule, day) == 0
+            ):
+                pairs.append(
+                    (
+                        ExpectedMovement(account_id=accounts[0], expected_date=day, amount_pence=0),
+                        ExpectedMovement(account_id=accounts[1], expected_date=day, amount_pence=0),
+                    )
+                )
+    return sorted(pairs, key=lambda pair: pair[0].expected_date)
 
 
 def salary_rows(

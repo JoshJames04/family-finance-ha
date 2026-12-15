@@ -247,6 +247,7 @@ def run(session: Session, scenario: Scenario, account: Account,
     base_rows = [(d, amt) for _, d, amt in rows if today < d <= end]
     adjusted_end = max([end, *(day for _, day, _ in rows)])
     replacements: dict[int, int] = {}
+    zero_shares: list[tuple[date, int]] = []
     salaries: dict[int, list[ScenarioOp]] = {}
     for op in ops:
         if not op.options:
@@ -262,6 +263,11 @@ def run(session: Session, scenario: Scenario, account: Account,
                 continue
             for debit, credit in changes.funding_rows(session, rule, today, adjusted_end):
                 if changes.active(op, debit.expected_date):
+                    if debit.id is None:
+                        sign = -1 if debit.account_id == account.id else 1
+                        if debit.expected_date <= end:
+                            zero_shares.append((debit.expected_date, sign * setting.pence))
+                        continue
                     replacements[debit.id] = -setting.pence
                     replacements[credit.id] = setting.pence
     for employer_id, group in salaries.items():
@@ -275,6 +281,7 @@ def run(session: Session, scenario: Scenario, account: Account,
     scen_rows = _apply_ops(adjusted, ops, account.id,
                            today, end)
 
+    scen_rows.extend(zero_shares)
     postings = _ledger_movements(session, account.id, today, end)
     balance = current_balance(session, account.id, through=today)
     payday = _next_payday(session, account.id, today, end)

@@ -94,7 +94,8 @@ def test_payroll_only_replaces_projected_net(session, household, mode, value, po
     assert not session.dirty and not session.new
 
 
-def test_transfer_remains_balanced(session, household):
+@pytest.mark.parametrize("baseline", [12000, 0, None])
+def test_transfer_remains_balanced(session, household, baseline):
     _, account, profile = employment(session, household)
     pot = Account(household_id=household.id, type="joint", opening_date=TODAY, name="Bills")
     session.add(pot)
@@ -111,7 +112,15 @@ def test_transfer_remains_balanced(session, household):
     )
     session.add(rule)
     session.flush()
+    if baseline is None:
+        rule.amount_spec = (
+            '{"kind":"fixed","pence":0,"effective_amounts":[{"date":"2025-04-20","pence":0}]}'
+        )
     schedule.rematerialize_transfer_rule(session, rule, today=TODAY)
+    if baseline == 0:
+        for movement in session.scalars(select(ExpectedMovement)):
+            movement.amount_pence = 0
+        session.flush()
     s = scenario.create_scenario(session, household.id, "Split")
     scenario.add_op(
         session,
@@ -125,7 +134,9 @@ def test_transfer_remains_balanced(session, household):
     for a, sign in [(account, -1), (pot, 1)]:
         result = scenario.run(session, s, a, 25, TODAY)
         assert result.projection.days[-1].balance_pence == sign * 5000
-        assert result.baseline.days[-1].balance_pence == sign * 12000
+        assert result.baseline.days[-1].balance_pence == sign * (baseline or 0)
+    if baseline is None:
+        assert session.scalar(select(ExpectedMovement)) is None
 
     from fastapi import HTTPException
 
