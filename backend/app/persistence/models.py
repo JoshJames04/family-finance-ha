@@ -1646,6 +1646,7 @@ class ScenarioOp(Base):
     __tablename__ = "scenario_op"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    options: Mapped[dict[str, object] | None] = mapped_column(JSON(none_as_null=True))
     scenario_id: Mapped[int] = mapped_column(
         ForeignKey("scenario.id", ondelete="CASCADE"),
         nullable=False, index=True)

@@ -52,6 +52,7 @@ export function Scenarios() {
   const scenarios = useApi(() => api.get("/api/v1/scenarios"), ready, [rev]);
   const accounts = useAccounts(rev);
   const [addingScenario, setAddingScenario] = useState(false);
+  const [editing, setEditing] = useState<Op>();
   const [addingOp, setAddingOp] = useState<OpKind | null>(null);
   const refresh = () => setRev((r) => r + 1);
 
@@ -123,7 +124,7 @@ export function Scenarios() {
       account_id: o.account_id,
       expected_date: o.expected_date,
       amount: o.amount_pence,
-      label: o.label,
+      label: o.label, options: o.options,
     });
     return api.delete("/api/v1/scenarios/{scenario_id}", { path: { scenario_id: s.id } })
       .then(() => {
@@ -155,7 +156,7 @@ export function Scenarios() {
             account_id: op.account_id,
             expected_date: op.expected_date,
             amount: op.amount_pence,
-            label: op.label,
+            label: op.label, options: op.options,
           },
         }).then(refresh));
     }).catch((e: Error) => toast.error(e.message));
@@ -246,10 +247,14 @@ export function Scenarios() {
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-[13.5px]">
                               {o.kind === "add"
-                                ? <>{o.label ?? "Custom"} · {acctName(o.account_id)} · {formatDayMonth(o.expected_date ?? "")}</>
+                                ? <>{o.label ?? "Custom"}{o.options && ` · ${o.options.type}`} · {acctName(o.account_id)} · {formatDayMonth(o.expected_date ?? "")}</>
                                 : <>{movementLabel(o)}{o.kind === "shift" && o.expected_date ? ` → ${formatDayMonth(o.expected_date)}` : ""}</>}
                             </p>
                           </div>
+                          {o.kind === "add" && <Button variant="ghost" size="sm"
+                            aria-label={`Edit change ${o.label}`} onClick={() => { setEditing(o); setAddingOp("add"); }}>
+                            Edit
+                          </Button>}
                           {o.amount_pence != null && (
                             <Money pence={o.amount_pence} signed tone="auto" className="font-medium" />
                           )}
@@ -308,6 +313,10 @@ export function Scenarios() {
                           hint={`was ${formatPence(run.diff.baseline_min_balance_pence)}`}
                           className="hidden rounded-lg border border-border bg-surface-2/60 p-3 lg:block" />
                       </div>
+                      <p className="text-sm">
+                        Closing balance change · {formatPence((overlay.at(-1)?.scenario ?? 0) - (overlay.at(-1)?.baseline ?? 0))}
+                      </p>
+                      <p className="text-sm">{fundingStatus(run.projection)}</p>
                       <ScenarioChart data={overlay} />
                       {run.diff.paydays.length > 0 && (
                         <div>
@@ -339,11 +348,15 @@ export function Scenarios() {
       {addingScenario && (
         <ScenarioDialog onClose={() => setAddingScenario(false)} onSave={createScenario} />
       )}
-      {addingOp && current && (
+      {addingOp === "add" && current && (
+        <ChangeDialog scenarioId={current.id} accounts={accountItems} existing={editing} days={Number(days)}
+          onClose={() => { setAddingOp(null); setEditing(undefined); }}
+          onSaved={() => { setAddingOp(null); setEditing(undefined); setRun(null); refresh(); }} />
+      )}
+      {addingOp && addingOp !== "add" && current && (
         <OpDialog
           kind={addingOp}
           scenarioId={current.id}
-          accounts={accountItems}
           movements={Array.isArray(movements.data) ? movements.data : []}
           onClose={() => setAddingOp(null)}
           onSaved={() => { setAddingOp(null); setRun(null); refresh(); }}
@@ -416,25 +429,19 @@ function ScenarioDialog({ onClose, onSave }: {
   );
 }
 
-function OpDialog({ kind, scenarioId, accounts, movements, onClose, onSaved }: {
-  kind: OpKind;
+function OpDialog({ kind, scenarioId, movements, onClose, onSaved }: {
+  kind: "shift" | "remove";
   scenarioId: number;
-  accounts: components["schemas"]["AccountOut"][];
   movements: Movement[];
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [label, setLabel] = useState("");
-  const [pounds, setPounds] = useState("");
   const [date, setDate] = useState(toISODate(new Date()));
-  const [accountId, setAccountId] = useState(accounts[0] ? String(accounts[0].id) : "");
   const [movementId, setMovementId] = useState("");
   const [busy, setBusy] = useState(false);
 
   const picked = movements.find((m) => String(m.id) === movementId);
-  const canSubmit = kind === "add"
-    ? label.trim() && pounds && accountId && date
-    : movementId && (kind === "shift" ? date : true);
+  const canSubmit = movementId && (kind === "shift" ? date : true);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -444,15 +451,8 @@ function OpDialog({ kind, scenarioId, accounts, movements, onClose, onSaved }: {
       path: { scenario_id: scenarioId },
       body: {
         kind,
-        ...(kind === "add" ? {
-          account_id: Number(accountId),
-          expected_date: date,
-          amount: Math.round(Number(pounds) * 100),
-          label: label.trim(),
-        } : {
-          expected_movement_id: Number(movementId),
-          ...(kind === "shift" ? { expected_date: date } : {}),
-        }),
+        expected_movement_id: Number(movementId),
+        ...(kind === "shift" ? { expected_date: date } : {}),
       },
     }).then(() => { toast.success("Change added"); onSaved(); })
       .catch((err: Error) => { toast.error(err.message); setBusy(false); });
@@ -461,9 +461,7 @@ function OpDialog({ kind, scenarioId, accounts, movements, onClose, onSaved }: {
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}
       title={`${KIND_LABEL[kind]} a change`}
-      description={kind === "add"
-        ? "A hypothetical payment or income — negative £400 spends, positive adds."
-        : kind === "remove"
+      description={kind === "remove"
           ? "Suppress a scheduled payment — the real one stays, the projection skips it."
           : "Move a scheduled payment to a different date."}
       footer={<>
@@ -473,34 +471,6 @@ function OpDialog({ kind, scenarioId, accounts, movements, onClose, onSaved }: {
         </Button>
       </>}>
       <form id="ff-op" onSubmit={submit} className="grid gap-4">
-        {kind === "add" ? (
-          <>
-            <Field label="Label">{(_id) => (
-              <Input aria-label="Op label" required autoFocus
-                value={label} onChange={(e) => setLabel(e.target.value)}
-                placeholder="e.g. New boiler" />
-            )}</Field>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Amount (£)" hint="Negative spends, positive adds.">{(_id) => (
-                <Input aria-label="Op amount" required type="number" step="0.01"
-                  value={pounds} onChange={(e) => setPounds(e.target.value)} />
-              )}</Field>
-              <Field label="On">{(_id) => (
-                <Input aria-label="Op date" required type="date"
-                  value={date} onChange={(e) => setDate(e.target.value)} />
-              )}</Field>
-            </div>
-            <Field label="Account">{(_id) => (
-              <Select aria-label="Op account" value={accountId}
-                onChange={(e) => setAccountId(e.target.value)}>
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>{a.name}</option>
-                ))}
-              </Select>
-            )}</Field>
-          </>
-        ) : (
-          <>
             <Field label="Scheduled payment">{(_id) => (
               <Select aria-label="Movement" required value={movementId}
                 onChange={(e) => setMovementId(e.target.value)}>
@@ -523,9 +493,184 @@ function OpDialog({ kind, scenarioId, accounts, movements, onClose, onSaved }: {
                 Suppresses <Money pence={picked.amount_pence} signed /> expected on {formatDayMonth(picked.expected_date)} — the real schedule is untouched.
               </p>
             )}
-          </>
-        )}
       </form>
     </Dialog>
   );
+}
+
+function fundingStatus(projection: Run["projection"]) {
+  const floor = Math.max(0, projection.threshold_pence ?? 0);
+  if (projection.start_balance_pence < floor) return "Opening balance below the required minimum.";
+  const shortfall = projection.days.find(d => d.balance_pence < floor);
+  return shortfall ? "First projected shortfall · " + formatWeekdayDayMonth(shortfall.date)
+    : "Scheduled bills covered at the end of each day in this forecast.";
+}
+function ChangeDialog({ scenarioId, accounts, days, existing, onClose, onSaved }: {
+  scenarioId: number;
+  accounts: components["schemas"]["AccountOut"][];
+  days: number;
+  existing?: Op;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const prior = existing?.options;
+  const [type, setType] = useState<string>(prior?.type ?? "once");
+  const [label, setLabel] = useState(existing?.label ?? "");
+  const [account, setAccount] = useState(String(existing?.account_id ?? accounts[0]?.id ?? ""));
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const [first, setFirst] = useState(existing?.expected_date ?? toISODate(tomorrow));
+  const [end, setEnd] = useState(prior?.until ? "date" : prior?.type === "repeat" && prior.count ? "count" : "horizon");
+  const [until, setUntil] = useState(prior?.until ?? "");
+  const [count, setCount] = useState(String(prior?.type === "repeat" ? prior.count ?? 12 : 12));
+  const [cadence, setCadence] = useState(prior?.type === "repeat" ? "custom" : "months-1");
+  const [unit, setUnit] = useState(prior?.type === "repeat" ? prior.unit : "months");
+  const [step, setStep] = useState(String(prior?.type === "repeat" ? prior.interval : 1));
+  const [last, setLast] = useState(prior?.type === "repeat" && !!prior.month_end);
+  const [expense, setExpense] = useState((existing?.amount_pence ?? 0) < 0);
+  const [mode, setMode] = useState<components["schemas"]["Salary"]["mode"]>(
+    prior?.type === "salary" ? prior.mode : "percent");
+  const [empId, setEmpId] = useState(prior?.type === "salary" ? String(prior.employer_id) : "");
+  const [ruleId, setRuleId] = useState(prior?.type === "funding" ? String(prior.rule_id) : "");
+  const initial = prior?.type === "salary" ? prior.value : prior?.type === "funding"
+    ? prior.pence : existing?.amount_pence;
+  const [amount, setAmount] = useState(initial == null ? "" : String((prior?.type === "repeat" ? Math.abs(initial) : initial) / 100));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [preview, setPreview] = useState<components["schemas"]["Preview"] | null>(null);
+  const jobs = useApi(() => api.get("/api/v1/employments", { query: { size: 200 } }), type === "salary", [type]);
+  const rules = useApi(() => api.get("/api/v1/transfer-rules"), type === "funding", [type]);
+  const accountName = (id: number | null) => accounts.find(a => a.id === id)?.name;
+  const eligible = jobs.data?.items.filter(j => j.employment_type !== "piecework" && j.payday_rule && accountName(j.paid_into_account_id)) ?? [];
+  const transfers = rules.data?.items.filter(r => r.active && accountName(r.source_account_id) && accountName(r.dest_account_id)) ?? [];
+  const job = eligible.find(j => String(j.id) === empId);
+  const rule = transfers.find(r => String(r.id) === ruleId);
+  const aid = type === "salary" ? job?.paid_into_account_id : type === "funding" ? rule?.source_account_id : Number(account);
+  const weeks = cadence === "custom" ? unit === "weeks" : cadence.startsWith("weeks");
+  const interval = Number(cadence === "custom" ? step : cadence.split("-")[1]);
+  const pence = Math.round(Number(amount) * 100);
+  const stop = end === "date" ? until : null;
+  const body: components["schemas"]["ScenarioOpIn"] = {
+    kind: "add", account_id: aid, label: label.trim(), expected_date: first,
+    ...(type === "once" ? { amount: pence } : type === "repeat" ? {
+      amount: expense ? -pence : pence,
+      options: { type, unit: weeks ? "weeks" : "months", interval, month_end: !weeks && last,
+        count: end === "count" ? Number(count) : null, until: stop },
+    } : type === "salary" ? {
+      options: { type, employer_id: Number(empId), mode, value: pence, until: stop },
+    } : { options: { type: "funding", rule_id: Number(ruleId), pence, until: stop } }),
+  };
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy || !aid) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (type !== "once" && !preview) {
+        setPreview(await api.post("/api/v1/scenarios/{scenario_id}/preview", {
+          path: { scenario_id: scenarioId }, query: { days }, body,
+        }));
+        return;
+      }
+      if (existing) {
+        await api.put("/api/v1/scenarios/{scenario_id}/ops/{op_id}", {
+          path: { scenario_id: scenarioId, op_id: existing.id }, body,
+        });
+      } else {
+        await api.post("/api/v1/scenarios/{scenario_id}/ops", { path: { scenario_id: scenarioId }, body });
+      }
+      onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally { setBusy(false); }
+  };
+  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}
+    title={existing ? "Edit change" : "Add a change"}
+    description="Compare a hypothetical change without changing your real accounts."
+    footer={<>
+      <Button variant="ghost" onClick={onClose}>Cancel</Button>
+      <Button variant="primary" type="submit" form="ff-change" disabled={busy || !aid || !label.trim() || !amount || !first}>
+        {busy ? "Checking…" : type !== "once" && !preview ? "Preview" : existing ? "Save change" : "Add change"}
+      </Button>
+    </>}>
+    <form id="ff-change" onSubmit={submit} onChange={() => { setPreview(null); setError(""); }}>
+      <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
+        <Field label="Change type" className="sm:col-span-2">{id => (
+          <Select id={id} aria-label="Change type" value={type} onChange={e => {
+            setType(e.target.value); setAmount(""); setEnd("horizon");
+          }}>
+            <option value="once">One-off income or expense</option>
+            <option value="repeat">Recurring income or expense</option>
+            <option value="salary">Employer salary change</option>
+            <option value="funding">Contribution or bills-space top-up</option>
+          </Select>
+        )}</Field>
+        <Field label="Label">{id => <Input id={id} aria-label="Op label" required maxLength={200}
+          value={label} onChange={e => setLabel(e.target.value)} />}</Field>
+        <Field label={type === "once" ? "On" : type === "repeat" ? "First payment" : "Effective from"}>{id =>
+          <Input id={id} aria-label="Op date" type="date" required value={first} onChange={e => setFirst(e.target.value)} />}</Field>
+        {type === "salary" ? <>
+          <Field label="Employer" className="sm:col-span-2" hint={eligible.length ? "Applies on scheduled pay dates, including early pay." : "Configure a salary, payday and receiving account in Salary first."}>{id =>
+            <Select id={id} required value={empId} onChange={e => setEmpId(e.target.value)}>
+              <option value="">Select employer…</option>
+              {eligible.map(j => <option key={j.id} value={j.id}>{j.employer} → {accountName(j.paid_into_account_id)}</option>)}
+            </Select>}</Field>
+          <Field label="Change to annual pay">{id =>
+            <Select id={id} value={mode} onChange={e => { setMode(e.target.value as typeof mode); setAmount(""); }}>
+              <option value="percent">Increase or decrease (%)</option>
+              <option value="delta">Increase or decrease (£)</option>
+              <option value="replace">New gross salary (£)</option>
+            </Select>}</Field>
+        </> : type === "funding" ?
+          <Field label="Agreed schedule" className="sm:col-span-2" hint="Set each contributor’s amount separately. Both sides of each unpaid transfer change together.">{id =>
+            <Select id={id} required value={ruleId} onChange={e => setRuleId(e.target.value)}>
+              <option value="">Select transfer…</option>
+              {transfers.map(r => <option key={r.id} value={r.id}>{r.name} · {accountName(r.source_account_id)} → {accountName(r.dest_account_id)}</option>)}
+            </Select>}</Field>
+          : <Field label="Account">{id =>
+            <Select id={id} aria-label="Op account" required value={account} onChange={e => setAccount(e.target.value)}>
+              {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </Select>}</Field>}
+        <Field label={type === "salary" && mode === "percent" ? "Change (%)" : type === "funding" ? "New amount (£)" : "Amount (£)"}
+          hint={type === "salary" && mode !== "replace" ? "Enter a negative value for a pay cut." : type === "once" ? "Negative spends, positive adds." : undefined}>{id =>
+          <Input id={id} aria-label="Op amount" type="number" required step="0.01"
+            min={type === "repeat" ? 0.01 : type === "funding" || (type === "salary" && mode === "replace") ? 0 : undefined}
+            value={amount} onChange={e => setAmount(e.target.value)} />}</Field>
+        {type === "repeat" && <>
+          <Field label="Direction">{id => <Select id={id} value={expense ? "expense" : "income"} onChange={e => setExpense(e.target.value === "expense")}>
+            <option value="income">Income</option><option value="expense">Expense</option>
+          </Select>}</Field>
+          <Field label="Frequency">{id => <Select id={id} value={cadence} onChange={e => setCadence(e.target.value)}>
+            <option value="weeks-1">Weekly</option><option value="weeks-2">Fortnightly</option>
+            <option value="weeks-4">Every four weeks</option><option value="months-1">Monthly</option>
+            <option value="months-3">Quarterly</option><option value="months-12">Yearly</option>
+            <option value="custom">Custom</option>
+          </Select>}</Field>
+          {cadence === "custom" && <>
+            <Field label="Every">{id => <Input id={id} required type="number" min={1} max={520} value={step} onChange={e => setStep(e.target.value)} />}</Field>
+            <Field label="Unit">{id => <Select id={id} value={unit} onChange={e => setUnit(e.target.value === "weeks" ? "weeks" : "months")}>
+              <option value="weeks">Weeks</option><option value="months">Months</option>
+            </Select>}</Field>
+          </>}
+          {!weeks && <label className="text-sm sm:col-span-2"><input type="checkbox" checked={last} onChange={e => setLast(e.target.checked)} /> Use the last day of the month</label>}
+        </>}
+        {type !== "once" && <>
+          <Field label="Ends">{id => <Select id={id} value={end} onChange={e => setEnd(e.target.value)}>
+            <option value="horizon">Ongoing</option><option value="date">On a date</option>
+            {type === "repeat" && <option value="count">After a number of payments</option>}
+          </Select>}</Field>
+          {end === "count" && <Field label="Payments">{id => <Input id={id} required type="number" min={1} max={10000} value={count} onChange={e => setCount(e.target.value)} />}</Field>}
+          {end === "date" && <Field label="Until (inclusive)">{id => <Input id={id} required type="date" min={first} value={until} onChange={e => setUntil(e.target.value)} />}</Field>}
+        </>}
+      </fieldset>
+      {preview && <div role="status" className="mt-4 space-y-1 rounded-lg bg-surface-2 p-3 text-sm">
+        <strong>{preview.count} payments in {days} days · {formatPence(preview.total_pence)} change</strong>
+        <p>{preview.dates.map(formatDayMonth).join(" · ")}{preview.count > 4 ? " …" : ""}</p>
+        {preview.first_before != null && preview.first_after != null &&
+          <p>First {type === "salary" ? "net pay" : "transfer"} · {formatPence(preview.first_before)} → {formatPence(preview.first_after)}</p>}
+        {!preview.count && <p>No dates within this forecast. Check the start date or horizon.</p>}
+      </div>}
+      {error && <p role="alert" className="mt-3 text-sm text-negative">{error}</p>}
+    </form>
+  </Dialog>;
 }

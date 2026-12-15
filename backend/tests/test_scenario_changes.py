@@ -1,0 +1,196 @@
+from datetime import date, timedelta
+
+import pytest
+from sqlalchemy import select
+
+from app.domain import payrun, scenario, schedule
+from app.domain.scenario_changes import Funding, Repeat, Salary
+from app.persistence.models import (
+    Account,
+    ExpectedMovement,
+    Frequency,
+    PayrollRun,
+    ScenarioOpKind,
+    TransferRule,
+)
+from tests.test_payroll_projection_audit import TODAY, employment
+
+
+def test_anchored_series():
+    first = date(2024, 1, 31)
+    repeat = Repeat(type="repeat", unit="months", interval=1, count=3)
+    assert list(repeat.dates(first, date(2024, 1, 1), date(2024, 6, 1))) == [
+        first,
+        date(2024, 2, 29),
+        date(2024, 3, 31),
+    ]
+    assert list(repeat.dates(first, date(2024, 3, 31), date(2026, 5, 1))) == []
+    last = Repeat(type="repeat", unit="months", interval=3, month_end=True)
+    assert list(last.dates(date(2025, 1, 2), date(2025, 1, 1), date(2025, 5, 1))) == [
+        date(2025, 1, 31),
+        date(2025, 4, 30),
+    ]
+    custom = Repeat(type="repeat", unit="weeks", interval=3, until=TODAY + timedelta(days=42))
+    assert list(custom.dates(TODAY, TODAY, TODAY + timedelta(days=70))) == [
+        TODAY + timedelta(days=21),
+        TODAY + timedelta(days=42),
+    ]
+
+
+def test_annual_total_and_edit(session, household):
+    _, a, _ = employment(session, household)
+    s = scenario.create_scenario(session, household.id, "Year")
+    kwargs = dict(
+        kind=ScenarioOpKind.add,
+        account_id=a.id,
+        expected_date=TODAY + timedelta(days=1),
+        label="Extra",
+        options=Repeat(type="repeat", unit="months", interval=1, count=12),
+    )
+    op = scenario.add_op(session, s, amount_pence=50000, **kwargs)
+    result = scenario.run(session, s, a, 365, TODAY)
+    assert sum(bool(d.movements_pence) for d in result.projection.days) == 12
+    assert result.projection.days[-1].balance_pence == 600000
+    assert result.baseline.days[-1].balance_pence == 0
+    scenario.add_op(session, s, amount_pence=-200, replace=op, **kwargs)
+    assert len(s.ops) == 1
+    assert scenario.run(session, s, a, 365, TODAY).projection.days[-1].balance_pence == -2400
+    session.delete(op)
+    session.flush()
+    session.expire(s)
+    assert scenario.run(session, s, a, 365, TODAY).projection.days[-1].balance_pence == 0
+
+
+@pytest.mark.parametrize(
+    ("mode", "value", "positive"),
+    [("percent", 1000, True), ("delta", -120000, False), ("replace", 4200000, True)],
+)
+def test_payroll_only_replaces_projected_net(session, household, mode, value, positive):
+    emp, account, _ = employment(session, household)
+    run = payrun.generate(
+        session, emp, start=date(2025, 4, 1), end=date(2025, 4, 30), pay_date=date(2025, 4, 25)
+    )
+    schedule.rematerialize_payroll_run(session, run, today=TODAY)
+    original = run.net_pence
+    s = scenario.create_scenario(session, household.id, "Pay")
+    kwargs = dict(
+        kind=ScenarioOpKind.add,
+        account_id=account.id,
+        expected_date=TODAY,
+        label="Pay",
+        options=Salary(
+            type="salary", employer_id=emp.id, mode=mode, value=value, until=run.pay_date
+        ),
+    )
+    scenario.add_op(session, s, **kwargs)
+    with pytest.raises(ValueError, match="Overlapping"):
+        scenario.add_op(session, s, **kwargs)
+    result = scenario.run(session, s, account, 60, TODAY)
+    delta = result.projection.days[-1].balance_pence - original
+    assert (0 < delta < 50000) if positive else (-10000 < delta < 0)
+    assert result.baseline.days[-1].balance_pence == original
+    assert session.scalars(select(PayrollRun)).all() == [run]
+    assert run.net_pence == session.scalar(select(ExpectedMovement)).amount_pence == original
+    assert not session.dirty and not session.new
+
+
+def test_transfer_remains_balanced(session, household):
+    _, account, _ = employment(session, household)
+    pot = Account(household_id=household.id, type="joint", opening_date=TODAY, name="Bills")
+    session.add(pot)
+    session.flush()
+    rule = TransferRule(
+        household_id=household.id,
+        name="Move",
+        source_account_id=account.id,
+        dest_account_id=pot.id,
+        amount_spec='{"kind":"fixed","pence":12000}',
+        frequency=Frequency.monthly,
+        day_of_month=20,
+        start_date=TODAY.replace(day=20),
+    )
+    session.add(rule)
+    session.flush()
+    schedule.rematerialize_transfer_rule(session, rule, today=TODAY)
+    s = scenario.create_scenario(session, household.id, "Split")
+    scenario.add_op(
+        session,
+        s,
+        kind=ScenarioOpKind.add,
+        label="Move",
+        expected_date=TODAY,
+        account_id=account.id,
+        options=Funding(type="funding", rule_id=rule.id, pence=5000),
+    )
+    for a, sign in [(account, -1), (pot, 1)]:
+        result = scenario.run(session, s, a, 25, TODAY)
+        assert result.projection.days[-1].balance_pence == sign * 5000
+        assert result.baseline.days[-1].balance_pence == sign * 12000
+
+
+def test_negative_salary():
+    with pytest.raises(ValueError, match="negative"):
+        Salary(type="salary", employer_id=1, mode="delta", value=-200).adjusted(100)
+
+
+def test_temporary_estimate_does_not_touch_other_employer(session, household):
+    from app.domain import payroll
+    from app.persistence.models import Employment
+
+    job, account, profile = employment(session, household)
+    other = Employment(
+        household_id=household.id,
+        profile_id=profile.id,
+        employer="Second",
+        salary_policy=job.salary_policy,
+        jurisdiction=job.jurisdiction,
+        contracted_hours=job.contracted_hours,
+        start_date=job.start_date,
+        payday_rule=job.payday_rule,
+        paid_into_account_id=account.id,
+    )
+    session.add(other)
+    session.flush()
+    payroll.add_salary_revision(session, other, other.start_date, 2400000)
+    payroll.add_tax_code_revision(session, other, other.start_date, "BR")
+    for emp in (job, other):
+        schedule.rematerialize_employment(session, emp, today=TODAY, horizon_days=60)
+    s = scenario.create_scenario(session, household.id, "Raise")
+    scenario.add_op(
+        session,
+        s,
+        kind=ScenarioOpKind.add,
+        label="Raise",
+        expected_date=TODAY,
+        account_id=account.id,
+        options=Salary(
+            type="salary", mode="delta", employer_id=job.id, value=120000, until=date(2025, 4, 30)
+        ),
+    )
+    before = [(m.id, m.amount_pence) for m in session.scalars(select(ExpectedMovement))]
+    result = scenario.run(session, s, account, 60, TODAY)
+    april = date(2025, 4, 28)
+    april_total = schedule._employment_net_estimate(session, other, april)
+    april_total += schedule._employment_net_estimate(session, job, april, lambda a: a + 120000)
+    assert result.projection.days[17].movements_pence == april_total
+    assert result.baseline.days[47].movements_pence == result.projection.days[47].movements_pence
+    assert before == [(m.id, m.amount_pence) for m in session.scalars(select(ExpectedMovement))]
+
+
+def test_missing_inputs_and_private_scope(session, household):
+    from fastapi import HTTPException
+
+    from app.api.v1.scenarios import _scope
+    from app.domain.scenario_changes import salary_rows
+    from app.persistence.models import ScenarioOp
+
+    emp, account, _ = employment(session, household)
+    options = Salary(type="salary", employer_id=emp.id, mode="percent", value=200)
+    with pytest.raises(HTTPException) as denied:
+        _scope(session, household.id, None, account.id, None, options)
+    assert denied.value.status_code == 404
+    schedule.rematerialize_employment(session, emp, today=TODAY, horizon_days=60)
+    emp.payday_rule = None
+    op = ScenarioOp(expected_date=TODAY, options=options.model_dump(mode="json"))
+    with pytest.raises(ValueError, match="tax settings"):
+        salary_rows(session, emp, [op], TODAY, TODAY + timedelta(days=60))

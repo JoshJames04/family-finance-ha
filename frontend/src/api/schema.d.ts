@@ -2808,6 +2808,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scenarios/{scenario_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview */
+        post: operations["preview_api_v1_scenarios__scenario_id__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenarios/{scenario_id}/ops/{op_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit Op */
+        put: operations["edit_op_api_v1_scenarios__scenario_id__ops__op_id__put"];
+        post?: never;
+        /** Delete Op */
+        delete: operations["delete_op_api_v1_scenarios__scenario_id__ops__op_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scenarios": {
         parameters: {
             query?: never;
@@ -2856,23 +2891,6 @@ export interface paths {
         /** Add Op */
         post: operations["add_op_api_v1_scenarios__scenario_id__ops_post"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/scenarios/{scenario_id}/ops/{op_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Op */
-        delete: operations["delete_op_api_v1_scenarios__scenario_id__ops__op_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -6033,6 +6051,20 @@ export interface components {
          * @enum {string}
          */
         Frequency: "weekly" | "fortnightly" | "monthly" | "quarterly" | "annually";
+        /** Funding */
+        Funding: {
+            /** Until */
+            until?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "funding";
+            /** Rule Id */
+            rule_id: number;
+            /** Pence */
+            pence: number;
+        };
         /** GiftIn */
         GiftIn: {
             /** Recipient */
@@ -7311,6 +7343,19 @@ export interface components {
             /** Warnings */
             warnings: string[];
         };
+        /** Preview */
+        Preview: {
+            /** Dates */
+            dates: string[];
+            /** Total Pence */
+            total_pence: number;
+            /** Count */
+            count: number;
+            /** First Before */
+            first_before?: number | null;
+            /** First After */
+            first_after?: number | null;
+        };
         /** PriceChangeEventOut */
         PriceChangeEventOut: {
             /** Id */
@@ -7519,6 +7564,30 @@ export interface components {
             /** Balance After Pence */
             balance_after_pence?: number | null;
         };
+        /** Repeat */
+        Repeat: {
+            /** Until */
+            until?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "repeat";
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "weeks" | "months";
+            /** Interval */
+            interval: number;
+            /** Count */
+            count?: number | null;
+            /**
+             * Month End
+             * @default false
+             */
+            month_end: boolean;
+        };
         /**
          * ReportDrillOut
          * @description Endpoint + params that reproduce a figure's record set.
@@ -7635,6 +7704,25 @@ export interface components {
             carries: {
                 [key: string]: unknown;
             }[];
+        };
+        /** Salary */
+        Salary: {
+            /** Until */
+            until?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "salary";
+            /** Employer Id */
+            employer_id: number;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "percent" | "delta" | "replace";
+            /** Value */
+            value: number;
         };
         /** SalaryAtOut */
         SalaryAtOut: {
@@ -7768,6 +7856,8 @@ export interface components {
         };
         /** ScenarioOpIn */
         ScenarioOpIn: {
+            /** Options */
+            options?: (components["schemas"]["Repeat"] | components["schemas"]["Salary"] | components["schemas"]["Funding"]) | null;
             /** Kind */
             kind: string;
             /** Expected Movement Id */
@@ -7785,6 +7875,8 @@ export interface components {
         };
         /** ScenarioOpOut */
         ScenarioOpOut: {
+            /** Options */
+            options?: (components["schemas"]["Repeat"] | components["schemas"]["Salary"] | components["schemas"]["Funding"]) | null;
             /** Id */
             id: number;
             /** Scenario Id */
@@ -15632,6 +15724,120 @@ export interface operations {
             };
         };
     };
+    preview_api_v1_scenarios__scenario_id__preview_post: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: {
+                "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
+            };
+            path: {
+                scenario_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScenarioOpIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_op_api_v1_scenarios__scenario_id__ops__op_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-actor-id"?: string | null;
+                "x-profile-id"?: number | null;
+            };
+            path: {
+                scenario_id: number;
+                op_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScenarioOpIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioOpOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_op_api_v1_scenarios__scenario_id__ops__op_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-actor-id"?: string | null;
+                "x-profile-id"?: number | null;
+            };
+            path: {
+                scenario_id: number;
+                op_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_scenarios_api_v1_scenarios_get: {
         parameters: {
             query?: never;
@@ -15705,6 +15911,7 @@ export interface operations {
             header?: {
                 "x-household-id"?: number | null;
                 "x-actor-id"?: string | null;
+                "x-profile-id"?: number | null;
             };
             path: {
                 scenario_id: number;
@@ -15736,6 +15943,7 @@ export interface operations {
             query?: never;
             header?: {
                 "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
             };
             path: {
                 scenario_id: number;
@@ -15770,6 +15978,7 @@ export interface operations {
             header?: {
                 "x-household-id"?: number | null;
                 "x-actor-id"?: string | null;
+                "x-profile-id"?: number | null;
             };
             path: {
                 scenario_id: number;
@@ -15790,39 +15999,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ScenarioOpOut"];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_op_api_v1_scenarios__scenario_id__ops__op_id__delete: {
-        parameters: {
-            query?: never;
-            header?: {
-                "x-household-id"?: number | null;
-                "x-actor-id"?: string | null;
-            };
-            path: {
-                scenario_id: number;
-                op_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {

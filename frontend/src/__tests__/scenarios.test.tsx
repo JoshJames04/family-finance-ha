@@ -64,7 +64,9 @@ function stubFetch(
       const url = String(input);
       const method = init?.method ?? "GET";
       calls.push({ url, method, body: String(init?.body ?? "") });
-      const body = method !== "GET"
+      const body = url.includes("/preview")
+        ? { dates: ["2027-01-31", "2027-02-28"], total_pence: 600000, count: 12 }
+        : method !== "GET"
         ? method === "POST" && url.includes("/ops")
           ? { ...OP, id: 12 }
           : { ok: true }
@@ -132,6 +134,29 @@ describe("Scenarios", () => {
     await waitFor(() => expect(
       calls.some((c) => c.method === "DELETE" && c.url.includes("/ops/11")),
     ).toBe(true));
+  });
+
+  it("previews a year and saves one editable series", async () => {
+    const calls: { url: string; method: string; body: string }[] = [];
+    stubFetch(calls, { scenarios: [SCENARIO] });
+    const user = userEvent.setup();
+    render(<MemoryRouter><Scenarios /></MemoryRouter>);
+    await screen.findByText("Gym break");
+    await user.selectOptions(screen.getByLabelText("Horizon"), "365");
+    await user.click(screen.getByLabelText(/Add a change/i));
+    await user.selectOptions(screen.getByLabelText("Change type"), "repeat");
+    await user.type(screen.getByLabelText("Op label"), "Side job");
+    await user.type(screen.getByLabelText("Op amount"), "500");
+    await user.selectOptions(screen.getByLabelText("Ends"), "count");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByText(/12 payments in 365 days/)).toBeTruthy();
+    expect(calls.find(c => c.url.includes("/preview"))?.url).toContain("days=365");
+    await user.click(screen.getByRole("button", { name: "Add change" }));
+    const saved = calls.filter(c => c.method === "POST" && c.url.includes("/ops"));
+    expect(saved).toHaveLength(1);
+    expect(JSON.parse(saved[0]!.body)).toMatchObject({
+      amount: 50000, options: { type: "repeat", interval: 1, unit: "months", count: 12 },
+    });
   });
 
   it("posts an add op with pence-converted amount", async () => {

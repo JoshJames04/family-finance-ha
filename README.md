@@ -63,6 +63,16 @@ tax corrections, loan attribution, and seasonal actual versus committed budgets.
   Each future point shows its daily net scheduled change and closing balance.
   A scheduled transfer to a bills space reduces the source account on the
   transfer date. Bills paid by that space appear in its own forecast.
+- **Scenarios** — select a horizon and add a one-off, recurring amount,
+  employer salary change or revised contribution. Preview the dates and
+  effect before saving. A salary adjustment applies to forecasts paid
+  within the inclusive dates and uses each period's underlying salary.
+  Forecast runs use payroll deductions and cumulative tax. Standalone
+  estimates use the same regular-pay estimate as Forecast. Use Shift
+  for an early or late payday. Adjust each contributor's agreed transfer
+  separately and run each account to compare closing balances and the first
+  shortfall. Only complete, unpaid pairs are repriced. These changes stay
+  in the scenario and never create a payment or change approval history.
 - **UK payroll** — salary history, overtime (configurable multipliers), PAYE,
   National Insurance, student loans, pension and payslip reconciliation.
   Overtime is grouped into Monday–Sunday weekly sheets, including historical

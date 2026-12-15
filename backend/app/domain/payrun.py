@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import calendar
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -66,12 +67,13 @@ def _component(run: PayrollRun, kind: PayrollComponentKind, label: str, pence: i
     run.components.append(PayrollComponent(kind=kind, label=label, forecast_pence=pence))
 
 
-def unpaid_leave_for_days(session: Session, employment: Employment, days: Decimal, on: date) -> int:
+def unpaid_leave_for_days(session: Session, employment: Employment, days: Decimal, on: date,
+                         annual_rate: Callable[[int], int] = int) -> int:
     """One unpaid day = the daily rate derived from salary and
     contracted-hours proration (annual / (52 × days-per-week))."""
     if days <= 0:
         raise PayrollError("unpaid leave days must be positive")
-    annual = dom.salary_at(session, employment.id, on)
+    annual = annual_rate(dom.salary_at(session, employment.id, on))
     daily = Decimal(annual) / (Decimal(52) * Decimal(str(employment.work_days_per_week)))
     return int((daily * days).quantize(Decimal("1")))
 
@@ -362,6 +364,13 @@ def _require_ytd_coverage(
         )
 
 
+@dataclass(frozen=True)
+class SalaryPreview:
+    annual: Callable[[int], int]
+    taxable_delta: int
+    tax_delta: int
+
+
 def generate(
     session: Session,
     employment: Employment,
@@ -376,6 +385,7 @@ def generate(
     allow_stale_rules: bool = False,
     emit_event: bool = True,
     replacement_for: int | None = None,
+    preview: SalaryPreview | None = None,
 ) -> PayrollRun:
     """Assemble a forecast run for a pay period."""
     if end < start:
@@ -418,11 +428,13 @@ def generate(
         )
         .order_by(PayrollRun.id.desc())
     ).first()
-    if existing is not None:
+    if existing is not None and preview is None:
         return existing
+    annual_rate = preview.annual if preview else int
     fixed_leave_pence = unpaid_leave_pence
     if unpaid_leave_days is not None:
-        unpaid_leave_pence += unpaid_leave_for_days(session, employment, unpaid_leave_days, end)
+        unpaid_leave_pence += unpaid_leave_for_days(
+            session, employment, unpaid_leave_days, end, annual_rate)
     if employment.employment_type == "piecework":
         entries = session.scalars(
             select(DeliveryEntry).where(
@@ -441,7 +453,7 @@ def generate(
         base = (
             0
             if employment.salary_policy == "equal_monthly" and salary_end < salary_start
-            else dom.gross_for_period(session, employment.id, salary_start, salary_end)
+            else dom.gross_for_period(session, employment.id, salary_start, salary_end, annual_rate)
         )
     overtime_groups: dict[Decimal, tuple[Decimal, int]] = {}
     for entry in ot.approved_entries(session, employment.id, start, end):
@@ -458,7 +470,7 @@ def generate(
         )
     )
     planned_bonus = sum(b.gross_pence for b in planned)
-    if planned and any(
+    if preview is None and planned and any(
         payroll_month(r) == label_month
         for r in session.scalars(
             select(PayrollRun).where(
@@ -528,6 +540,9 @@ def generate(
         and not (weekly and tax_period == 53)
     )
     ytd_gross, ytd_tax = prior_ytd(session, employment, statutory_date) if cumulative else (0, 0)
+    if cumulative and preview:
+        ytd_gross += preview.taxable_delta
+        ytd_tax += preview.tax_delta
     if employment.deduction_mode == "gross_only":
         ded = Deductions(
             taxable_gross_pence=(
@@ -632,6 +647,8 @@ def generate(
         )
     if noncash:
         _component(run, PayrollComponentKind.noncash, "Non-cash share award", -noncash)
+    if preview is not None:
+        return run
     session.add(run)
     session.flush()
     mark_later_forecasts_stale(session, run)

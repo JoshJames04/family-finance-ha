@@ -20,6 +20,7 @@ from pydantic import (
 
 from app.domain import appconfig, payroll_totals
 from app.domain.money import Money
+from app.domain.scenario_changes import Change
 from app.persistence.models import (
     AccountType,
     BudgetLineSide,
@@ -1706,6 +1707,7 @@ class ScenarioIn(BaseModel):
 
 
 class ScenarioOpIn(BaseModel):
+    options: Change | None = None
     kind: str = Field(pattern="^(add|remove|shift)$")
     expected_movement_id: int | None = None
     account_id: int | None = None
@@ -1715,6 +1717,7 @@ class ScenarioOpIn(BaseModel):
 
 
 class ScenarioOpOut(BaseModel):
+    options: Change | None = None
     model_config = ConfigDict(from_attributes=True)
     id: int
     scenario_id: int

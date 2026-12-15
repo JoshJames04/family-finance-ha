@@ -18,6 +18,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.domain import scenario_changes as changes
 from app.domain.accounts import current_balance
 from app.domain.projection import (
     MAX_HORIZON_DAYS,
@@ -31,10 +32,13 @@ from app.domain.projection import (
 )
 from app.persistence.models import (
     Account,
+    Employment,
     ExpectedMovement,
+    ExpectedSource,
     Scenario,
     ScenarioOp,
     ScenarioOpKind,
+    TransferRule,
 )
 
 
@@ -105,16 +109,41 @@ def add_op(session: Session, scenario: Scenario, *,
            account_id: int | None = None,
            expected_date: date | None = None,
            amount_pence: int | None = None,
-           label: str | None = None) -> ScenarioOp:
+           label: str | None = None,
+           options: changes.Change | None = None,
+           replace: ScenarioOp | None = None) -> ScenarioOp:
     """Validate kind-specific payloads, then persist. ``remove`` /
     ``shift`` must point at a real movement in the same household —
     enforced once at write time so ``run()`` can treat references as
     degrade-to-no-op (movements are re-materialised)."""
+    if options:
+        if kind is not ScenarioOpKind.add or not expected_date:
+            raise ScenarioError("Select a start date for the change")
+        if options.until and options.until < expected_date:
+            raise ScenarioError("End date precedes the first payment")
+        if not isinstance(options, changes.Repeat):
+            amount_pence = None
+            for other in scenario.ops:
+                if other is replace or not other.options or not other.expected_date:
+                    continue
+                old = changes.details(other)
+                same = (
+                    isinstance(options, changes.Salary) and isinstance(old, changes.Salary)
+                    and options.employer_id == old.employer_id
+                ) or (
+                    isinstance(options, changes.Funding) and isinstance(old, changes.Funding)
+                    and options.rule_id == old.rule_id
+                )
+                if (same and expected_date <= (old.until or date.max)
+                        and other.expected_date <= (options.until or date.max)):
+                    raise ScenarioError("Overlapping changes to the same schedule")
+        elif not amount_pence:
+            raise ScenarioError("Enter a non-zero amount")
     if kind is ScenarioOpKind.add:
         missing = [f for f, v in (
             ("account_id", account_id), ("expected_date", expected_date),
             ("amount_pence", amount_pence), ("label", label))
-            if v is None]
+            if v is None and not (f == "amount_pence" and options)]
         if missing:
             raise ScenarioError(
                 f"add op requires {', '.join(missing)}")
@@ -130,13 +159,17 @@ def add_op(session: Session, scenario: Scenario, *,
                 f"expected_movement {expected_movement_id} not found")
         if kind is ScenarioOpKind.shift and expected_date is None:
             raise ScenarioError("shift op requires expected_date")
-    op = ScenarioOp(
-        scenario_id=scenario.id, kind=kind,
-        expected_movement_id=expected_movement_id,
-        account_id=account_id, expected_date=expected_date,
-        amount_pence=amount_pence, label=label)
+    op = replace if replace is not None else ScenarioOp(scenario_id=scenario.id)
+    op.kind = kind
+    op.options = options.model_dump(mode="json") if options else None
+    op.expected_movement_id = expected_movement_id if kind != ScenarioOpKind.add else None
+    op.account_id = account_id
+    op.expected_date = expected_date
+    op.amount_pence = amount_pence
+    op.label = label
     session.add(op)
     session.flush()
+    session.expire(scenario, ["ops"])
     return op
 
 
@@ -161,8 +194,15 @@ def _apply_ops(rows: list[tuple[int, date, int]],
         if (o.kind is ScenarioOpKind.add
                 and o.account_id == account_id):
             assert o.expected_date is not None
-            assert o.amount_pence is not None
-            out.append((o.expected_date, o.amount_pence))
+            if o.options:
+                setting = changes.details(o)
+                if isinstance(setting, changes.Repeat):
+                    assert o.amount_pence is not None
+                    for day in setting.dates(o.expected_date, start, end):
+                        out.append((day, o.amount_pence))
+            else:
+                assert o.amount_pence is not None
+                out.append((o.expected_date, o.amount_pence))
     # Shifts can push a movement outside the window — clip so
     # out-of-window items affect neither the series nor committed.
     return [(d, a) for d, a in out if start < d <= end]
@@ -180,12 +220,58 @@ def run(session: Session, scenario: Scenario, account: Account,
     end = today + timedelta(days=days)
 
     ops = list(scenario.ops)
-    shifted_ids = tuple(op.expected_movement_id for op in ops
+    # Moving or excluding a scheduled transfer is one operation on both legs.
+    for change in list(ops):
+        if not change.expected_movement_id:
+            continue
+        source = session.get(ExpectedMovement, change.expected_movement_id)
+        if (not source or source.household_id != scenario.household_id
+                or source.source_type != ExpectedSource.transfer_rule):
+            continue
+        rule = session.get(TransferRule, source.source_id)
+        if not rule or rule.household_id != scenario.household_id:
+            raise ScenarioError("Transfer unavailable")
+        paired = changes.funding_rows(session, rule, source.expected_date - timedelta(days=1),
+                                     source.expected_date)
+        if not paired or source not in paired[0]:
+            raise ScenarioError("Only a complete unpaid transfer can be moved or excluded")
+        debit, credit = paired[0]
+        ops.append(ScenarioOp(kind=change.kind, expected_date=change.expected_date,
+                              expected_movement_id=credit.id if source == debit else debit.id))
+    shifted_ids = tuple(
+                        op.expected_movement_id for op in ops
                         if op.kind is ScenarioOpKind.shift and op.expected_movement_id is not None
                         and op.expected_date is not None and today < op.expected_date <= end)
     rows = _movement_rows(session, account.id, today, end, include_ids=shifted_ids)
     base_rows = [(d, amt) for _, d, amt in rows if today < d <= end]
-    scen_rows = _apply_ops(rows, ops, account.id,
+    adjusted_end = max([end, *(day for _, day, _ in rows)])
+    replacements: dict[int, int] = {}
+    salaries: dict[int, list[ScenarioOp]] = {}
+    for op in ops:
+        if not op.options:
+            continue
+        setting = changes.details(op)
+        if isinstance(setting, changes.Salary) and op.account_id == account.id:
+            salaries.setdefault(setting.employer_id, []).append(op)
+        elif isinstance(setting, changes.Funding):
+            rule = session.get(TransferRule, setting.rule_id)
+            if not rule or rule.household_id != scenario.household_id or not rule.active:
+                raise ScenarioError("Transfer schedule unavailable")
+            if account.id not in (rule.source_account_id, rule.dest_account_id):
+                continue
+            for debit, credit in changes.funding_rows(session, rule, today, adjusted_end):
+                if changes.active(op, debit.expected_date):
+                    replacements[debit.id] = -setting.pence
+                    replacements[credit.id] = setting.pence
+    for employer_id, group in salaries.items():
+        emp = session.get(Employment, employer_id)
+        if not emp or emp.household_id != scenario.household_id or (
+                emp.paid_into_account_id != account.id):
+            raise ScenarioError("Check the salary receiving account")
+        for movement, net in changes.salary_rows(session, emp, group, today, adjusted_end):
+            replacements[movement.id] = net
+    adjusted = [(mid, day, replacements.get(mid, amount)) for mid, day, amount in rows]
+    scen_rows = _apply_ops(adjusted, ops, account.id,
                            today, end)
 
     postings = _ledger_movements(session, account.id, today, end)
