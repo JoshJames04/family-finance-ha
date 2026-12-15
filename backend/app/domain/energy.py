@@ -25,6 +25,8 @@ from app.persistence.models import (
     EnergyTariff,
 )
 
+MAX_ESTIMATE_DAYS = 731
+
 
 class EnergyError(Exception):
     """No usable tariff/readings → API maps to 409."""
@@ -69,6 +71,9 @@ def estimate(session: Session, household_id: int, start: date,
     and count into ``missing_days``."""
     if end < start:
         raise EnergyError("end precedes start")
+    day_count = (end - start).days + 1
+    if day_count > MAX_ESTIMATE_DAYS:
+        raise EnergyError(f"energy estimate window cannot exceed {MAX_ESTIMATE_DAYS} days")
     rows = session.execute(
         select(EnergyReading)
         .where(EnergyReading.household_id == household_id,
@@ -77,8 +82,8 @@ def estimate(session: Session, household_id: int, start: date,
     by_day = {r.date: r for r in rows}
     days: list[DayCost] = []
     unit_total = standing_total = missing = 0
-    day = start
-    while day <= end:
+    for offset in range(day_count):
+        day = start + timedelta(days=offset)
         t = tariff_on(session, household_id, day)
         if t is None:
             raise EnergyError(f"no tariff effective on {day}")
@@ -92,7 +97,6 @@ def estimate(session: Session, household_id: int, start: date,
                             tariff_id=t.id))
         unit_total += unit
         standing_total += t.standing_charge_pence
-        day += timedelta(days=1)
     return Estimate(start=start, end=end, days=tuple(days),
                     unit_pence=unit_total,
                     standing_pence=standing_total,

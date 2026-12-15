@@ -44,6 +44,9 @@ When the add-on shows "unhealthy": read the add-on Log first — the
   Family Finance application metadata and migration revisions.
 - **Move installs (upload):** `POST /api/v1/admin/restore/upload`
   accepts a downloaded snapshot and stores it in the pending directory.
+  The default maximum snapshot size is 512 MiB. Use the add-on's
+  `restore_upload_max_bytes` option or `FF_RESTORE_UPLOAD_MAX_BYTES` in
+  standalone installs if a larger snapshot must be moved.
   Boot migrates a temporary copy, checks required columns and foreign
   keys, then replaces the destination through SQLite. If validation
   fails, readiness reports `restore_failed` and the current data stays

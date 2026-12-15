@@ -62,6 +62,15 @@ Verified on `develop` — `TestIngressTrust` + `TestIngressTrustMatrix` in
 
 ## 3. Data protection
 
+Statement, payslip and backup restore requests have a total body limit
+before multipart parsing. File limits are 2 MiB for statements, 10 MiB for
+payslips and 512 MiB by default for restores. Restore files are copied to
+the pending directory in bounded chunks before verification.
+
+Configure the Home Assistant integration with the final API URL. The
+client rejects redirects so its service credential stays at the configured
+origin. Use HTTPS for a direct API URL on a network shared with other hosts.
+
 - Credentials & bank tokens in an encrypted vault (key from HA secrets /
   local keyring), never in tables, options, logs, exports or the frontend.
 - TLS terminated by HA/proxy; app never binds a public port.
@@ -122,8 +131,10 @@ Security is verified continuously, not once:
 - Statement uploads are size-capped and parsed in memory; each import is
   staged as a `statement_import` preview — nothing reaches the ledger
   until a member commits the reviewed rows.
-- Rollback voids derived rows rather than deleting them, preserving the
-  audit trail.
+- Statement import history follows the account's visibility and write permissions.
+  Rollback deletes eligible pending or cleared rows and retains the batch and
+  audit event. Reconciled and void rows remain. Locked periods, splits and
+  financial references prevent rollback of the affected batch.
 - Source financial files (workbooks, exports) are forbidden in the
   repository (`.gitignore` + CI gate); only synthetic fixtures are used
   in tests.
@@ -242,3 +253,21 @@ Assistant service cannot read that archive. The endpoints return `Cache-Control:
 no-store`; invalid import responses omit note inputs. No annotation content is
 published to integration events or attached to current finance records. Database
 backups still contain archives and require the same protection as financial data.
+
+
+### Shared contribution access
+
+A household admin configures alternate receiving accounts. Eligible accounts
+are active shared accounts in the same household. Confirming a receipt into an
+alternate account requires both a verified debit from the contributor's account
+and write access to that account. The contributor or an admin can confirm it.
+
+Proposal details are visible in the scoped inbox of the designated approver,
+who is the contributor by default. The approver or a household admin can decide. Viewers cannot
+approve. A replacement approval or conflict notice falls back to an active
+household admin when the original recipient no longer has write access.
+Generic transfer edits cannot bypass the source joint account's approval policy
+by moving a fixed recurring rule to a shared bills account or extending a
+fixed one-off into a standing top-up. Use the Shared approval flow for changes
+to fixed standing amounts. Percentage and budget-linked rules retain their
+normal editing flow.

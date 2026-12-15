@@ -8,13 +8,14 @@ import {
 } from "lucide-react";
 import { api } from "../api/client";
 import { useReview } from "../api/useReview";
+import { useApi } from "../api/useApi";
 import type { components } from "../api/schema";
 import { Panel } from "../components/Panel";
 import { Badge } from "../components/Badge";
 import { Money } from "../components/Money";
 import { Button } from "../components/Button";
 import { IconTile, PageHeader } from "../components/Display";
-import { EmptyState, Skeleton } from "../components/Feedback";
+import { EmptyState, ErrorState, Skeleton } from "../components/Feedback";
 import { formatDateTime, formatSmartDate } from "../lib/format";
 
 type Anomaly = components["schemas"]["AnomalyFlagOut"];
@@ -45,8 +46,13 @@ function mergeSummary(m: Merge): { title: string; pence: number | null; when: st
 
 export function Review() {
   const [rev, setRev] = useState(0);
-  const review = useReview(rev);
-  const refresh = () => setRev((r) => r + 1);
+  const [categoryPage, setCategoryPage] = useState(1);
+  const review = useReview(rev, categoryPage);
+  const categories = useApi(() => api.get("/api/v1/categories"),
+    Boolean(review.categoryRows?.data?.items?.length), [rev]);
+  const [choices, setChoices] = useState<Record<number, number>>({});
+  const categoryRows = review.categoryRows?.data?.items ?? [];
+  const refresh = () => { setCategoryPage(1); setRev((r) => r + 1); };
   const act = (p: Promise<unknown>, msg: string) =>
     p.then(() => { toast.success(msg); refresh(); })
       .catch((e: Error) => toast.error(e.message));
@@ -69,11 +75,14 @@ export function Review() {
           : undefined}
       />
 
+      {review.categoryRows.error && (
+        <ErrorState message={review.categoryRows.error} onRetry={review.categoryRows.refetch} />
+      )}
       {review.loading ? (
         <div className="flex flex-col gap-4">
           {[0, 1, 2].map((i) => <Skeleton key={i} className="h-28 rounded-xl" />)}
         </div>
-      ) : review.total === 0 ? (
+      ) : review.total === 0 && !review.categoryRows.error ? (
         <Panel>
           <EmptyState
             icon={CheckCheck}
@@ -83,6 +92,45 @@ export function Review() {
         </Panel>
       ) : (
         <div className="flex flex-col gap-4">
+          {categoryRows.length > 0 && (
+            <Panel title={`Transaction categories (${review.categoryRows.data?.total})`}>
+              {categories.error && <ErrorState message={categories.error} onRetry={categories.refetch} />}
+              {categories.loading && !categories.data && <Skeleton className="h-12" />}
+              {categories.data?.items.length === 0 && (
+                <p>Create a household category in Settings to categorise these transactions.</p>
+              )}
+              {categories.data && categoryRows.map((tx) => {
+                const options = categories.data?.items ?? [];
+                const proposed = options.some((c) => c.id === tx.suggested_category_id)
+                  ? tx.suggested_category_id : null;
+                const choice = choices[tx.id] ?? proposed ?? 0;
+                return (
+                  <div key={tx.id} className="flex flex-wrap items-center gap-3 py-2">
+                    <span className="flex-1">{tx.payee} · {formatSmartDate(tx.date)}</span>
+                    <Money pence={tx.amount_pence} />
+                    <select aria-label={`Category for ${tx.payee}`} value={choice}
+                      onChange={(e) => setChoices({ ...choices, [tx.id]: Number(e.target.value) })}>
+                      <option value={0}>Choose a category</option>
+                      {options.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                    <Button size="sm" disabled={!choice} onClick={() => act(
+                      api.patch("/api/v1/transactions/{txn_id}", {
+                        path: { txn_id: tx.id }, query: { category_review: true }, body: { category_id: choice },
+                      }), "Category confirmed")}>Confirm</Button>
+                  </div>
+                );
+              })}
+              {(review.categoryRows.data?.total ?? 0) > 25 && (
+                <div className="flex items-center justify-end gap-2">
+                  <Button size="sm" disabled={categoryPage === 1}
+                    onClick={() => setCategoryPage(categoryPage - 1)}>Previous</Button>
+                  <span>Page {categoryPage}</span>
+                  <Button size="sm" disabled={categoryPage * 25 >= (review.categoryRows.data?.total ?? 0)}
+                    onClick={() => setCategoryPage(categoryPage + 1)}>Next</Button>
+                </div>
+              )}
+            </Panel>
+          )}
           {anomalies.length > 0 && (
             <Panel
               title={`Unusual transactions (${anomalies.length})`}

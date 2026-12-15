@@ -9,6 +9,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
@@ -75,6 +76,7 @@ class FamilyFinanceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         super().async_update_listeners()
         if self.events_ready and self.last_update_success:
             self.drain.acknowledge()
+            async_dispatcher_send(self.hass, f"{DOMAIN}_metrics_{self.entry.entry_id}", self)
 
     def _persist_cursor(self, cursor: int) -> None:
         if self.entry.data.get("event_cursor") != cursor:

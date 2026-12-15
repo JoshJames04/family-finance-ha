@@ -43,6 +43,10 @@ are excluded from the repository.
 
 ## Legacy refund correction capacity
 
+Refund capacity follows the purchase through corrections. Earlier refunds retain
+their original links and reduce the available amount on the current purchase.
+Voiding the final purchase leaves no amount available for a new refund.
+
 Refund capacity resolves each correction family to one live payment. A live
 explicit purchase link remains authoritative after amount, date or account
 edits. Pre-upgrade NULL links inherit only through financially equivalent void
@@ -136,6 +140,14 @@ the event-bus, recorder, trace and notification privacy implications in Settings
 Budget approval/locking, changed energy readings and successful manual or
 scheduled backups emit canonical outbox transitions. Reposting an unchanged
 energy reading emits no duplicate transition.
+
+Bank statement verification compares the asserted balance with non-void ledger
+entries through the statement date. A correction adjusts the balance on that
+date and preserves later transactions. Reports, budget income and spending
+exclude these adjustments. The ledger retains the correction for reconciliation.
+
+Budget rollover carries amounts into a later, non-overlapping period. A fully
+funded dated goal stays on track after its deadline.
 
 ## Verification boundaries
 

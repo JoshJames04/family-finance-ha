@@ -70,6 +70,46 @@ def _txn(session: Session, a: Account, payee: str, pence: int,
     return t
 
 
+def test_local_suggestions_require_confirmations_and_account_scope(
+    session: Session, household: Household, account: Account, cats: dict[str, int],
+) -> None:
+    from app.api.audit import emit
+
+    shared = _txn(session, account, "Acorn market West", -300)
+    for branch in ("North", "South"):
+        tx = _txn(session, account, f"Acorn market {branch}", -100, category_id=cats["Groceries"])
+        emit(session, household.id, "member", "update", "transaction", tx.id,
+             {"category_id": cats["Groceries"]})
+        _txn(session, account, f"Garage {branch}", -100, category_id=cats["Fuel"])
+    other = Account(household_id=household.id, name="Other", type="personal",
+                    opening_date=date(2025, 1, 1))
+    session.add(other)
+    session.flush()
+    private = _txn(session, other, "Acorn market East", -300)
+    unconfirmed = _txn(session, account, "Garage East", -300)
+    protected = _txn(session, account, "Acorn market Void", -300)
+    protected.status = TransactionStatus.void
+    rule_wins = _txn(session, account, "Acorn market Cafe", -300)
+    _rule(session, household, "Cafe", cats["Dining"])
+    categorise.apply_rules(session, household.id)
+    assert shared.suggested_category_id is None
+    session.info["local_category_suggestions"] = True
+    categorise.apply_rules(session, household.id)
+    assert shared.suggested_category_id == cats["Groceries"]
+    assert shared.category_id is None
+    assert private.suggested_category_id is None
+    assert unconfirmed.suggested_category_id is None
+    assert protected.suggested_category_id is None
+    assert rule_wins.suggested_category_id == cats["Dining"]
+    # A later explicit correction makes the previously unanimous words ambiguous.
+    tx.category_id = cats["Fuel"]
+    emit(session, household.id, "member", "update", "transaction", tx.id,
+         {"category_id": cats["Fuel"]})
+    categorise.apply_rules(session, household.id)
+    assert shared.suggested_category_id is None
+    assert rule_wins.suggested_category_id == cats["Dining"]
+
+
 def _rule(session: Session, household: Household, pattern: str,
           category_id: int, *, priority: int = 100,
           auto_apply: bool = False,
@@ -212,6 +252,109 @@ class TestAutoRefund:
         _txn(session, account, "Refund", 1_500)
         assert categorise.auto_link_refunds(
             session, household.id) == 0
+
+
+def test_automatic_application_requires_local_holdout_and_explicit_account_opt_in(
+    session: Session, household: Household, account: Account, cats: dict[str, int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import timedelta
+
+    from app.domain import local_classifier
+    from app.persistence.models import AuditEvent
+
+    start = date(2024, 1, 1)
+    history = [local_classifier.Example(f"Cafe {i}", cats["Dining"],
+               start + timedelta(days=i), start + timedelta(days=i)) for i in range(500)]
+    monkeypatch.setattr(local_classifier, "confirmed_history", lambda *_: history)
+    session.info["local_category_suggestions"] = True
+    assert not local_classifier.train(session, household.id, account.id).validated_categories
+    session.info["auto_apply_accounts"] = {account.id}
+    assert local_classifier.train(session, household.id, account.id).validated_categories == {
+        cats["Dining"]}
+    target = _txn(session, account, "Cafe downtown", -300)
+    result = categorise.apply_rules(session, household.id, transaction_ids=[target.id])
+    assert result.auto_applied == 1 and target.category_id == cats["Dining"]
+    assert session.scalar(select(AuditEvent.id).where(
+        AuditEvent.action == "classifier_apply", AuditEvent.entity_id == target.id)) is not None
+    target.category_id = None
+    result = categorise.apply_rules(session, household.id, transaction_ids=[target.id])
+    assert result.suggested == 1 and target.category_id is None
+    history[-1] = local_classifier.Example("Cafe wrong", cats["Fuel"],
+                                          start + timedelta(days=500), start + timedelta(days=500))
+    assert not local_classifier.train(session, household.id, account.id).validated_categories
+
+
+def test_latest_clear_excludes_a_later_automatically_restored_label(
+    session: Session, household: Household, account: Account, cats: dict[str, int],
+) -> None:
+    from app.api.audit import emit
+    from app.domain.local_classifier import confirmed_history
+
+    row = _txn(session, account, "Cafe", -200, category_id=cats["Dining"])
+    for choice in (cats["Dining"], None):
+        emit(session, household.id, "member", "update", "transaction", row.id,
+             {"category_id": choice})
+        session.flush()
+    # The database row now matches the old explicit label after a subsequent rule pass.
+    assert confirmed_history(session, household.id, account.id) == []
+
+
+def test_statement_import_works_without_classifier_history(
+    session: Session, household: Household, account: Account, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.domain import imports, local_classifier
+    from app.persistence.models import StatementImport
+
+    def unavailable(*args: object) -> None:
+        raise SQLAlchemyError("synthetic classifier history failure")
+
+    monkeypatch.setattr(local_classifier, "train", unavailable)
+    session.info["local_category_suggestions"] = True
+    batch = StatementImport(household_id=household.id, account_id=account.id,
+                            filename="synthetic.csv", format="csv", mapping={},
+                            payload={"rows": [{"date": "2025-04-01", "amount_pence": -200,
+                                               "payee": "Synthetic store"}]})
+    session.add(batch)
+    session.flush()
+    assert imports.commit(session, batch) == (1, 0)
+    assert imports.commit(session, batch) == (0, 1)
+    row = session.scalars(select(Transaction).where(
+        Transaction.statement_import_id == batch.id)).one()
+    assert row.category_id is None and row.suggested_category_id is None
+
+
+def test_review_confirmations_improve_later_manual_suggestions(tmp_path: Path) -> None:
+    settings = Settings.load({"FF_DATA_DIR": str(tmp_path), "FF_LOCAL_CATEGORY_SUGGESTIONS": "1"})
+    with TestClient(create_app(settings)) as client:
+        hid = client.post("/api/v1/households", json={"name": "Home"}).json()["id"]
+        h = {"X-Household-Id": str(hid)}
+        aid = client.post("/api/v1/accounts", headers=h, json={
+            "name": "Current", "type": "personal", "opening_balance": 0,
+            "opening_date": "2025-01-01"}).json()["id"]
+        cid = client.post("/api/v1/categories", headers=h, json={"name": "Cafe"}).json()["id"]
+
+        def purchase(payee: str) -> dict:
+            response = client.post("/api/v1/transactions", headers=h, json={
+                "account_id": aid, "date": "2025-04-01", "amount": -200, "payee": payee})
+            assert response.status_code == 201
+            return response.json()
+
+        for name in ("North", "South"):
+            row = purchase(f"Coffeehouse {name}")
+            assert row["suggested_category_id"] is None
+            result = client.patch(f"/api/v1/transactions/{row['id']}?category_review=true",
+                                  headers=h, json={"category_id": cid})
+            assert result.status_code == 200
+        row = purchase("Coffeehouse West")
+        assert row["category_id"] is None and row["suggested_category_id"] == cid
+        queue = client.get("/api/v1/transactions?category_review=true", headers=h).json()
+        assert [tx["id"] for tx in queue["items"]] == [row["id"]]
+        url = f"/api/v1/transactions/{row['id']}?category_review=true"
+        assert client.patch(url, headers=h, json={"category_id": cid}).status_code == 200
+        assert client.patch(url, headers=h, json={"category_id": cid}).status_code == 409
 
 
 class TestApi:

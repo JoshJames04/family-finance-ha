@@ -19,18 +19,20 @@ jobs:
   tag:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Tag v{version} if it does not exist
         run: |
           set -euo pipefail
           v="$(python scripts/version.py get)"
           python scripts/version.py check
-          if git ls-remote --tags origin "refs/tags/v$v" | grep -q .; then
+          if gh api --silent "repos/$GITHUB_REPOSITORY/git/ref/tags/v$v"; then
             echo "tag v$v already exists — nothing to release"
             exit 0
           fi
-          git tag "v$v" "$GITHUB_SHA"
-          git push origin "v$v"
+          gh api --silent --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/v$v" -f sha="$GITHUB_SHA"
           echo "tagged v$v on $GITHUB_SHA"
           gh workflow run release.yml -f tag="v$v" --ref main
           echo "dispatched release.yml for v$v"

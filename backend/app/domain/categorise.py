@@ -17,13 +17,16 @@ the refundable balance).
 """
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
 
+from app.domain import local_classifier
 from app.domain.expected_matches import eligible_matches
 from app.domain.periods import (
     PeriodLockedError,
@@ -121,20 +124,53 @@ def apply_rules(session: Session, household_id: int,
         stmt = stmt.where(Transaction.account_id.in_(account_ids))
     if since is not None:
         stmt = stmt.where(Transaction.date >= since)
+    models: dict[int, local_classifier.PayeeClassifier] = {}
+    use_classifier = session.info.get("local_category_suggestions")
+    owned_names: set[str] | None = None
     applied = suggested = unmatched = 0
     for t in session.scalars(stmt):
-        if not _automatic_editable(session, t):
+        if t.transfer_id is not None or not _automatic_editable(session, t):
             continue
         rule = match_rule(session, household_id, t.payee,
                           account_id=t.account_id, amount_pence=t.amount_pence)
         if rule is None:
+            if use_classifier and (t.suggested_category_id is None or t.classifier_suggestion):
+                if t.account_id not in models:
+                    try:
+                        with session.begin_nested():
+                            models[t.account_id] = local_classifier.train(
+                                session, household_id, t.account_id)
+                    except SQLAlchemyError:
+                        logging.getLogger(__name__).warning("Local category history unavailable")
+                        models[t.account_id] = local_classifier.PayeeClassifier(())
+                prediction = models[t.account_id].predict(t.payee)
+                if prediction is not None:
+                    if prediction in models[t.account_id].validated_categories:
+                        if owned_names is None:
+                            owned_names = {n.strip().casefold() for n in session.scalars(
+                                select(Account.name).where(Account.household_id == household_id))}
+                        if (t.payee.strip().casefold() not in owned_names
+                                and _provider_alias_target(session, household_id, t) is None
+                                and local_classifier.apply_validated(session, household_id,
+                                                                    t, prediction)):
+                            applied += 1
+                            continue
+                    t.suggested_category_id = prediction
+                    t.classifier_suggestion = True
+                    suggested += 1
+                    continue
+            if t.classifier_suggestion:
+                t.suggested_category_id = None
+                t.classifier_suggestion = False
             unmatched += 1
         elif rule.auto_apply:
             t.category_id = rule.category_id
             t.suggested_category_id = None
+            t.classifier_suggestion = False
             applied += 1
         else:
             t.suggested_category_id = rule.category_id
+            t.classifier_suggestion = False
             suggested += 1
     session.flush()
     return ApplyResult(applied, suggested, unmatched)
@@ -158,6 +194,7 @@ def inherit_movement_category(session: Session, movement: ExpectedMovement,
         return False
     transaction.category_id = category_id
     transaction.suggested_category_id = None
+    transaction.classifier_suggestion = False
     learn(session, movement.household_id, transaction.payee, category_id,
           account_id=transaction.account_id)
     return True
@@ -238,12 +275,15 @@ def apply_provider_map(session: Session, household_id: int, *,
         mapped = mapping.get((tx.source.value, pc))
         if mapped is not None:
             tx.category_id = mapped
+            tx.suggested_category_id = None
+            tx.classifier_suggestion = False
             applied += 1
-        elif tx.suggested_category_id is None:
+        elif tx.suggested_category_id is None or tx.classifier_suggestion:
             guess = cat_by_norm.get(re.sub(
                 r"[^a-z0-9]+", " ", pc.casefold()).strip())
             if guess is not None:
                 tx.suggested_category_id = guess
+                tx.classifier_suggestion = False
     session.flush()
     return applied
 
@@ -330,6 +370,7 @@ def classify_owned_movements(session: Session, household_id: int) -> int:
                 len(destinations) == 1 and destinations[0] != tx.account_id):
             tx.category_id = category_id
             tx.suggested_category_id = None
+            tx.classifier_suggestion = False
             count += 1
     session.flush()
     return count

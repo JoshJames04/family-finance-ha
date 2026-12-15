@@ -4,6 +4,10 @@ In Salary, each employer has a **Share payment method** and dated salary/share
 history. A new salary revision defaults to the holding effective on its selected
 date. Changing that date updates the default until a holding is explicitly edited.
 Check the date and holding when recording a historical or future change.
+In **New salary**, choose **Manual entry** to enter an amount or **Percentage
+uplift** to apply a positive percentage to the employer's last salary effective
+before the selected date. Check the base and resulting salary before saving.
+If there is no earlier revision, choose manual entry for the first salary.
 Editing only a revision's holding or notes saves without rebuilding payroll.
 Changing its salary amount or effective date still refreshes affected forecasts.
 New bonuses use the updated holding; existing bonus snapshots stay unchanged

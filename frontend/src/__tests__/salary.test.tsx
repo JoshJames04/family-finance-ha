@@ -101,6 +101,7 @@ describe("Salary", () => {
     const user = userEvent.setup();
     open();
     await user.click(await screen.findByRole("button", { name: "New salary" }));
+    await user.selectOptions(screen.getByLabelText("Salary entry method"), "manual");
     await user.type(screen.getByLabelText(/Annual salary/), "48000");
     const shares = screen.getByLabelText("Shares owned");
     expect((shares as HTMLInputElement).value).toBe("123.4567");
@@ -116,6 +117,51 @@ describe("Salary", () => {
       expect(body.shares_owned).toBe("200.1234");
       expect(body.effective_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     });
+  });
+
+  it("requires a fresh method and previews the uplift from the strictly earlier revision", async () => {
+    const calls: { url: string; method: string; body: string }[] = [];
+    stubFetch(calls);
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole("button", { name: "New salary" }));
+    const method = screen.getByLabelText("Salary entry method");
+    const save = screen.getByRole("button", { name: "Save salary" }) as HTMLButtonElement;
+    expect((method as HTMLSelectElement).value).toBe("");
+    expect(save.disabled).toBe(true);
+    await user.selectOptions(method, "uplift");
+    const date = screen.getByLabelText("Effective from");
+    fireEvent.change(date, { target: { value: "2025-09-01" } });
+    expect(await screen.findByText(/no salary revision before/i)).toBeTruthy();
+    const percent = screen.getByLabelText("Uplift (%)");
+    await user.type(percent, "2.125");
+    expect(save.disabled).toBe(true);
+    fireEvent.change(date, { target: { value: "2026-04-06" } });
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText(/Base annual salary.*£42,000.00/)).toBeTruthy();
+    expect(dialog.getByText(/Resulting annual salary.*£42,892.50/)).toBeTruthy();
+    fireEvent.change(percent, { target: { value: ".00025" } });
+    expect(dialog.getByText(/Resulting annual salary.*£42,000.10/)).toBeTruthy();
+    fireEvent.change(percent, { target: { value: "2.125" } });
+    fireEvent.change(date, { target: { value: "2026-04-07" } });
+    expect(dialog.getByText(/Resulting annual salary.*£45,956.25/)).toBeTruthy();
+    fireEvent.change(percent, { target: { value: "-1" } });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(percent, { target: { value: "0" } });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(percent, { target: { value: "5" } });
+    fireEvent.change(date, { target: { value: "2026-01-01" } });
+    await user.type(screen.getByLabelText("Note"), "Agreed rise");
+    await user.click(save);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const writes = calls.filter(call => call.method !== "GET");
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.url).toMatch(/employments\/1\/salary-revisions$/);
+    expect(JSON.parse(writes[0]!.body)).toMatchObject({
+      effective_date: "2026-01-01", annual_salary: "44100.00", notes: "Agreed rise",
+    });
+    await user.click(await screen.findByRole("button", { name: "New salary" }));
+    expect((screen.getByLabelText("Salary entry method") as HTMLSelectElement).value).toBe("");
   });
 
   it("editing a revision patches it in place", async () => {
@@ -145,6 +191,7 @@ describe("Salary", () => {
     stubFetch(calls);
     const user = userEvent.setup(); open();
     await user.click(await screen.findByRole('button', {name:'New salary'}));
+    await user.selectOptions(screen.getByLabelText("Salary entry method"), "manual");
     const shares = screen.getByLabelText('Shares owned') as HTMLInputElement;
     await waitFor(() => expect(shares.value).toBe('123.4567'));
     fireEvent.change(screen.getByLabelText('Effective from'), {target:{value:'2025-10-01'}});
@@ -170,6 +217,7 @@ describe("Salary", () => {
     const user = userEvent.setup();
     open();
     await user.click(await screen.findByRole("button", { name: "New salary" }));
+    await user.selectOptions(screen.getByLabelText("Salary entry method"), "manual");
     await user.type(screen.getByLabelText(/Annual salary/), "48000");
     expect((screen.getByRole("button", { name: "Save salary" }) as HTMLButtonElement).disabled).toBe(true);
     release();
@@ -229,6 +277,7 @@ describe("Salary", () => {
     const user = userEvent.setup();
     open();
     await user.click(await screen.findByRole("button", { name: "New salary" }));
+    await user.selectOptions(screen.getByLabelText("Salary entry method"), "manual");
     await user.type(screen.getByLabelText(/Annual salary/), "48000");
     const shares = screen.getByLabelText("Shares owned");
     for (const value of ["-1", "1.12345"]) {

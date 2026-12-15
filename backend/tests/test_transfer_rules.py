@@ -399,6 +399,8 @@ class TestApi:
 
     def test_crud_and_legs(self, client: TestClient) -> None:
         h, src, dst = self._setup(client)
+        today = date.today()
+        window = {"start": today.isoformat(), "end": (today + timedelta(days=62)).isoformat()}
         r = client.post("/api/v1/transfer-rules", headers=h, json={
             "name": "Bills", "source_account_id": src,
             "dest_account_id": dst,
@@ -408,8 +410,7 @@ class TestApi:
         assert r.status_code == 201, r.json()
         rid = r.json()["id"]
         rows = client.get("/api/v1/expected-movements", headers=h,
-                          params={"start": "2025-01-01",
-                                  "end": "2026-12-31"}).json()
+                          params=window).json()
         legs = [m for m in rows
                 if m["source_type"] == "transfer_rule"
                 and m["source_id"] == rid]
@@ -421,12 +422,11 @@ class TestApi:
                                                "pence": 60000}})
         assert r.status_code == 200
         rows = client.get("/api/v1/expected-movements", headers=h,
-                          params={"start": "2025-01-01",
-                                  "end": "2026-12-31"}).json()
+                          params=window).json()
         future = [m for m in rows
                   if m["source_type"] == "transfer_rule"
                   and m["source_id"] == rid
-                  and m["expected_date"] >= date.today().isoformat()]
+                  and m["expected_date"] >= today.isoformat()]
         assert {abs(m["amount_pence"]) for m in future} == {60000}
 
     def test_patch_after_match_reprices_leg(

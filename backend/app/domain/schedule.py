@@ -19,8 +19,9 @@ from sqlalchemy.orm import Session
 
 from app.domain import goals, outbox, pay_calendar, paydays, payroll_totals, payrun, transfer_rules
 from app.domain.accounts import current_movement_account
-from app.domain.recurring import advance, occurrences
+from app.domain.recurring import advance, occurrences, rescheduled_occurrences
 from app.persistence.models import (
+    Account,
     AmountKind,
     Confidence,
     Employment,
@@ -65,22 +66,24 @@ def _emit_row(
 
 
 def _drop_future(
-    session: Session, source: ExpectedSource, source_id: int, today: date
+    session: Session, source: ExpectedSource, source_id: int, today: date,
+    *, keep_ids: tuple[int, ...] = (),
 ) -> dict[tuple[date, int | None], ExpectedMovement]:
     """Delete open unmatched future rows; return matched and dismissed
     survivors keyed by ``(expected_date, account_id)`` so callers can
     re-price them in place. Matched rows can't be deleted —
     ``expected_match`` FKs to them — and shouldn't be: real money
     already met the obligation they represent."""
-    session.execute(
-        delete(ExpectedMovement).where(
-            ExpectedMovement.source_type == source,
-            ExpectedMovement.source_id == source_id,
-            ExpectedMovement.expected_date >= today,
-            ExpectedMovement.dismissed_at.is_(None),
-            ExpectedMovement.id.not_in(select(ExpectedMatch.movement_id)),
-        )
+    removable = delete(ExpectedMovement).where(
+        ExpectedMovement.source_type == source,
+        ExpectedMovement.source_id == source_id,
+        ExpectedMovement.expected_date >= today,
+        ExpectedMovement.dismissed_at.is_(None),
+        ExpectedMovement.id.not_in(select(ExpectedMatch.movement_id)),
     )
+    if keep_ids:
+        removable = removable.where(ExpectedMovement.id.not_in(keep_ids))
+    session.execute(removable)
     return {
         (m.expected_date, m.account_id): m
         for m in session.execute(
@@ -139,13 +142,22 @@ def rematerialize_commitment(
     """Delete+regenerate FUTURE expected rows for one commitment."""
     today = today or date.today()
     horizon = today + timedelta(days=horizon_days)
-    survivors = _drop_future(session, ExpectedSource.commitment, c.id, today)
+    moved = rescheduled_occurrences(session, c) if c.active else {}
+    last_original = max(moved, default=horizon)
+    scheduled = list(occurrences(c, max(horizon, last_original))) if c.active else []
+    # A posted nominal date may still have a deferred, unpaid cash date.
+    retained = {moved[d].id for d in scheduled if d in moved}
+    retained.update(m.id for d, m in moved.items()
+                    if c.last_generated is not None and d <= c.last_generated)
+    survivors = _drop_future(session, ExpectedSource.commitment, c.id, today,
+                             keep_ids=tuple(retained))
     if not c.active:
         session.flush()
         return 0
     n = 0
-    for d in occurrences(c, horizon):
-        if d < today:
+    for original in scheduled:
+        d = moved[original].expected_date if original in moved else original
+        if not today <= d <= horizon:
             continue
         _upsert(
             session,
@@ -513,7 +525,23 @@ def rematerialize_transfer_rule(
     spec = transfer_rules.parse_spec(rule.amount_spec)
     confidence = Confidence.scheduled if spec.kind is AmountKind.fixed else Confidence.estimated
     n = 0
-    for d in transfer_rules.occurrences(rule, horizon, today):
+    if transfer_rules.follows_member_payday(rule):
+        start = max(today, rule.start_date)
+        end = min(horizon, rule.end_date) if rule.end_date else horizon
+        raw = json.loads(rule.amount_spec)
+        previous = raw.get("payday_cycles", {})
+        cycles = transfer_rules.member_payday_cycles(session, rule, start, end)
+        dates = sorted({day for day in cycles.values() if start <= day <= end})
+        updated = {month.isoformat(): day.isoformat() for month, day in cycles.items()
+                   if start <= day <= end or (
+                       start - timedelta(days=40) <= day < start
+                       and previous.get(month.isoformat()) == day.isoformat())}
+        if updated != previous:
+            raw["payday_cycles"] = updated
+            rule.amount_spec = json.dumps(raw)
+    else:
+        dates = transfer_rules.occurrences(rule, horizon, today)
+    for d in dates:
         amount = transfer_rules.evaluate(session, rule, d)
         if amount is None:
             continue
@@ -536,6 +564,28 @@ def rematerialize_transfer_rule(
             n += 1
     session.flush()
     return n
+
+
+def rematerialize_payday_transfers(session: Session, household_id: int, profile_id: int) -> None:
+    rules = session.scalars(select(TransferRule).join(
+        Account, Account.id == TransferRule.source_account_id,
+    ).where(
+        TransferRule.household_id == household_id,
+        TransferRule.active.is_(True),
+        Account.owner_profile_id == profile_id,
+    )).all()
+    updated_pots = set()
+    for rule in rules:
+        if transfer_rules.follows_member_payday(rule):
+            prior_spec = rule.amount_spec
+            rematerialize_transfer_rule(session, rule)
+            if prior_spec != rule.amount_spec:
+                updated_pots.add(rule.dest_account_id)
+    if updated_pots:
+        from app.domain import shared_contribution_approvals
+
+        for pot_id in sorted(updated_pots):
+            shared_contribution_approvals.reassess_pending(session, household_id, pot_id)
 
 
 def rematerialize_budget_derived_rules(

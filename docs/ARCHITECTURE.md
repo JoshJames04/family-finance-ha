@@ -3,6 +3,60 @@
 **Status:** Proposed reference architecture — decisions tracked in
 [ADRs](adr/). This document is the map; ADRs are the authority for each call.
 
+## Local category suggestions
+
+The optional payee classifier runs in the backend process. It creates an in-memory
+word-frequency index for each account encountered in a categorisation pass. Up to
+4,096 recent category-bearing audit events supply examples. Each transaction
+contributes at most once, and only when the latest explicit choice matches its
+current category. Archived categories, transfers, void rows and authored splits
+are excluded. Existing history without a recorded user choice supplies no evidence.
+
+A word needs two confirmations and a single consistent category to vote. The
+winning category needs 90% of the votes to be suggested. This score measures
+agreement among words and is not a calibrated probability. Rules and provider
+mappings retain priority. Rebuilding the index on the next pass incorporates
+corrections and refreshes existing classifier suggestions, including clearing a
+prediction that became ambiguous. Suggestions from rules and providers retain
+their provenance. Review shows eligible uncategorised rows even when the model abstains.
+A user confirms or changes the category using the normal audited transaction edit.
+
+The account-scoped `GET /api/v1/categorisation/classifier/quality?account_id=…`
+returns total, suggested and correct counts for the newest fifth of confirmed
+transactions, keeping whole dates together. Training excludes corrections made
+on or after the holdout boundary. The response includes unfamiliar payees and
+categories with fewer than two prior examples. Precision is correct/suggested
+and coverage is suggested/total; a zero denominator means no measurement.
+
+The reproducible synthetic benchmark runs from the backend directory with
+`python -m pytest -qs tests/test_local_classifier_benchmark.py`. It reports
+held-out coverage and correct suggestions by cohort, training and inference time,
+and peak traced Python allocations. It reads no installation data.
+
+On 1 December 2026 the isolated two-vCPU Home Assistant OS QA guest trained on
+3,003 synthetic examples in 286.30 ms. Predictions averaged 262.02 microseconds
+per row over 600 calls. Peak traced Python allocations were 159,224 bytes.
+The six held-out rows yielded two correct suggestions from two familiar payees,
+one correct suggestion from two unfamiliar payee strings, and abstentions on
+the sparse and ambiguous examples. Precision on suggested rows was 3/3 and
+coverage was 3/6. These model-only timings exclude database queries, process RSS
+and other add-on work. The six labels cannot establish household precision.
+
+Automatic application requires an account ID explicitly listed in
+`local_category_auto_apply_accounts` and local suggestions enabled. The account
+must produce at least 100 correct suggestions on unfamiliar held-out payees,
+zero incorrect suggestions on that cohort and at least 10% coverage. The
+predicted category needs at least 30 correct unfamiliar-payee predictions.
+The backend measures these conditions again when training. The six-row fixture
+alone cannot enable automatic application. Known account names and provider
+aliases stay on the existing transfer path.
+
+Each automatic category change records a `classifier_apply` transaction audit
+event with the category and previous value. The regular transaction editor
+can replace or clear the result. The classifier only auto-applies once per
+transaction, so a subsequent user clear persists through later passes.
+Reconciled and locked rows retain their existing edit restrictions.
+
 ## 1. Overview
 
 ```
@@ -334,12 +388,30 @@ Shared Budget variance drills include `shared_only=true`; personal drills carry
 the owner filter. Transaction drills retain non-void/opening/transfer exclusions. Account
 balances and net worth continue to include opening stock.
 
+**Post next** advances each recurring bill occurrence once. Where payment
+evidence already exists for that date and account, it creates a pending ledger
+transaction only for the outstanding amount and links that transaction to the
+occurrence. Prepaid and written-off dates advance without another ledger entry.
+A generated pending remainder is provisional. When a real payment is accepted
+for the same occurrence, its allocation reduces the pending posting and the
+linked amount together. Full settlement retires the provisional posting. A
+**Post next** retry rebuilds or adjusts the posting if the replacement payment
+later becomes void, preserving explicit user voids and locked periods. Ambiguous reconciliation proposals require confirmation.
+A rescheduled bill retains its original occurrence identity during schedule regeneration and posts
+the remaining amount on its revised due date once the posting horizon reaches it.
+
 Expected movements retain their original scheduled amounts and expose
 `outstanding_pence` from contribution matching plus `dismissed_at`. Budget salary
 forecasts use the undismissed residual of employment/payroll-run movements within
 the selected period and account scope. Forecast salary remains separate from
 manual plan totals and received ledger income; fully matched salary adds no
 remaining forecast income.
+
+Account and scenario forecasts use the non-void ledger through the forecast start
+as their opening balance. Later postings, including pending bills created by
+**Post next**, enter both series on their transaction date. Scenario operations
+can shift the outstanding part of a schedule while the posted part stays on its
+ledger date.
 
 Account projections and scenario baselines use that same matching status for
 every expected movement, retaining its sign and flooring the remaining magnitude
@@ -639,3 +711,31 @@ uses the guarded payroll rebuild for source-change, startup and daily refreshes.
 Savepoints preserve valid source edits if calculation inputs are incomplete.
 It never manufactures historical actuals or changes independent bank/payslip evidence.
 The owner-scoped refresh POST supports opening Breakdown; GET remains read-only.
+
+
+### Shared contribution approvals
+
+Budget revisions produce a proposal per changed contribution and budget period.
+A proposal stores its effective date and amount in its own household-scoped row.
+Recent proposals can be replaced by a newer revision. Accepting an earlier
+amount recalculates later pending proposals and leaves later accepted dates in
+place. An accepted amount takes effect on its displayed date. Notifications
+appear in the inbox for the configured approver.
+
+### Bills account funding
+
+Shared estimates the shortfall from the account balance and outstanding bills,
+subscriptions and dependable scheduled transfers through the selected date. It
+uses live match evidence to avoid counting settled amounts twice. By default the
+window ends at the next standing top-up, with a 30-day fallback. Same-day bills
+are evaluated before ordinary receipts, and the estimate shows the first date
+the balance would fall below the chosen buffer.
+
+A one-off top-up creates a dated forecast entry. For a provider bills space it
+uses the mapped parent joint account. Changes to the standing amount follow the
+funding joint account's approval policy and take effect from its next unpaid
+occurrence. Member contribution status is calculated separately from the bills
+account's funding estimate. Changing the approval policy retires pending
+standing changes from that source and closes their notifications. An internal
+leg derived from a linked provider transfer is excluded from standing edits
+through Shared because it cannot be changed independently.
