@@ -219,22 +219,28 @@ def run(session: Session, scenario: Scenario, account: Account,
     today = from_date or date.today()
     end = today + timedelta(days=days)
 
-    ops = list(scenario.ops)
-    # Moving or excluding a scheduled transfer is one operation on both legs.
-    for change in list(ops):
+    ops: list[ScenarioOp] = []
+    # Keep both legs adjacent in creation order. A later change on either
+    # side must supersede the same shift on both accounts.
+    for change in sorted(scenario.ops, key=lambda op: op.id):
         if not change.expected_movement_id:
+            ops.append(change)
             continue
         source = session.get(ExpectedMovement, change.expected_movement_id)
-        if (not source or source.household_id != scenario.household_id
-                or source.source_type != ExpectedSource.transfer_rule):
+        if not source or source.household_id != scenario.household_id:
+            continue
+        if source.source_type != ExpectedSource.transfer_rule:
+            ops.append(change)
             continue
         rule = session.get(TransferRule, source.source_id)
-        if not rule or rule.household_id != scenario.household_id:
-            raise ScenarioError("Transfer unavailable")
+        if not rule or rule.household_id != scenario.household_id or not rule.active:
+            continue
         paired = changes.funding_rows(session, rule, source.expected_date - timedelta(days=1),
                                      source.expected_date)
         if not paired or source not in paired[0]:
-            raise ScenarioError("Only a complete unpaid transfer can be moved or excluded")
+            # Settled, dismissed and incomplete transfers drop out together.
+            continue
+        ops.append(change)
         debit, credit = paired[0]
         ops.append(ScenarioOp(kind=change.kind, expected_date=change.expected_date,
                               expected_movement_id=credit.id if source == debit else debit.id))
