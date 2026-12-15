@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import calendar
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -154,6 +154,12 @@ def effective_pay_date(employment: Employment, run: PayrollRun) -> date:
 
 def flag_outdated_forecasts(session: Session, employment: Employment) -> None:
     """Upgrades invalidate estimates, never rewrite confirmed history or amounts."""
+    for run in outdated_forecasts(session, employment):
+        run.forecast_stale = True
+
+
+def outdated_forecasts(session: Session, employment: Employment) -> Iterator[PayrollRun]:
+    """Inspect calculation versions without writing flags during scenario previews."""
     for run in session.scalars(
         select(PayrollRun).where(
             PayrollRun.employment_id == employment.id,
@@ -168,16 +174,13 @@ def flag_outdated_forecasts(session: Session, employment: Employment) -> None:
             snapshot.get("algorithm") != tax.CALCULATION_VERSION
             or sum(c.forecast_pence for c in run.components if c.kind in EARNING) != run.gross_pence
         ):
-            run.forecast_stale = True
+            yield run
             continue
-        if (
-            snapshot.get("overtime_breakdown_version") != OVERTIME_BREAKDOWN_VERSION
-            and (
-                any(c.kind is PayrollComponentKind.overtime for c in run.components)
-                or ot.approved_entries(session, employment.id, run.period_start, run.period_end)
-            )
+        if snapshot.get("overtime_breakdown_version") != OVERTIME_BREAKDOWN_VERSION and (
+            any(c.kind is PayrollComponentKind.overtime for c in run.components)
+            or ot.approved_entries(session, employment.id, run.period_start, run.period_end)
         ):
-            run.forecast_stale = True
+            yield run
             continue
         if employment.deduction_mode == "gross_only":
             continue
@@ -197,11 +200,18 @@ def flag_outdated_forecasts(session: Session, employment: Employment) -> None:
                 continue
             rules = fallback
         if run.rule_set_year != rules.tax_year or run.rule_set_version != rules.version:
-            run.forecast_stale = True
+            yield run
 
 
-def prior_ytd(session: Session, employment: Employment, payday: date) -> tuple[int, int]:
-    flag_outdated_forecasts(session, employment)
+def prior_ytd(
+    session: Session,
+    employment: Employment,
+    payday: date,
+    *,
+    preview_outdated: frozenset[int] | None = None,
+) -> tuple[int, int]:
+    if preview_outdated is None:
+        flag_outdated_forecasts(session, employment)
     anchor = date(int(tax.tax_year_for(payday)[:4]), 4, 6)
     rows = list(
         session.scalars(
@@ -289,7 +299,7 @@ def prior_ytd(session: Session, employment: Employment, payday: date) -> tuple[i
                 if c.kind is PayrollComponentKind.tax and c.actual_pence is not None
             )
         else:
-            if prior.forecast_stale:
+            if prior.forecast_stale or (preview_outdated and prior.id in preview_outdated):
                 raise PayrollError("prior forecast is stale; review and rebuild it first")
             snapshot = json.loads(prior.calculation_inputs or "{}")
             if "taxable_pence" not in snapshot:
@@ -369,6 +379,7 @@ class SalaryPreview:
     annual: Callable[[int], int]
     taxable_delta: int
     tax_delta: int
+    outdated: frozenset[int]
 
 
 def generate(
@@ -539,7 +550,16 @@ def generate(
         and tax.parse_tax_code(code).cumulative
         and not (weekly and tax_period == 53)
     )
-    ytd_gross, ytd_tax = prior_ytd(session, employment, statutory_date) if cumulative else (0, 0)
+    ytd_gross, ytd_tax = (
+        prior_ytd(
+            session,
+            employment,
+            statutory_date,
+            preview_outdated=preview.outdated if preview else None,
+        )
+        if cumulative
+        else (0, 0)
+    )
     if cumulative and preview:
         ytd_gross += preview.taxable_delta
         ytd_tax += preview.tax_delta

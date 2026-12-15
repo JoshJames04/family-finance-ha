@@ -215,6 +215,18 @@ def test_paired_shift_uses_last_date_and_ignores_settled_pair(session, household
         assert [
             (d.date.day, d.movements_pence) for d in result.projection.days if d.movements_pence
         ] == [(22, amount)]
+    scenario.add_op(
+        session,
+        s,
+        kind=ScenarioOpKind.add,
+        label="Reprice",
+        account_id=a.id,
+        expected_date=TODAY,
+        options=Funding(type="funding", rule_id=rule.id, pence=6000),
+    )
+    for account, amount in [(a, -6000), (b, 6000)]:
+        after_due = scenario.run(session, s, account, 3, TODAY.replace(day=21))
+        assert after_due.projection.days[0].movements_pence == amount
     for leg in legs:
         txn = Transaction(
             account_id=leg.account_id,
@@ -300,6 +312,36 @@ def test_temporary_estimate_does_not_touch_other_employer(session, household):
     assert result.projection.days[17].movements_pence == april_total
     assert result.baseline.days[47].movements_pence == result.projection.days[47].movements_pence
     assert before == [(m.id, m.amount_pence) for m in session.scalars(select(ExpectedMovement))]
+
+
+def test_salary_preview_never_flags_other_forecasts(session, household):
+    emp, account, _ = employment(session, household)
+    this = payrun.generate(
+        session, emp, start=date(2025, 4, 1), end=date(2025, 4, 30), pay_date=date(2025, 4, 28)
+    )
+    schedule.rematerialize_payroll_run(session, this, today=TODAY)
+    later = payrun.generate(
+        session, emp, start=date(2026, 4, 1), end=date(2026, 4, 30), pay_date=date(2026, 4, 28)
+    )
+    later.calculation_inputs = "{}"
+    session.flush()
+    s = scenario.create_scenario(session, household.id, "Isolated preview")
+    scenario.add_op(
+        session,
+        s,
+        kind=ScenarioOpKind.add,
+        account_id=account.id,
+        expected_date=TODAY,
+        label="Rise",
+        options=Salary(type="salary", employer_id=emp.id, mode="percent", value=1000),
+    )
+    assert not later.forecast_stale
+    scenario.run(session, s, account, 30, TODAY)
+    session.flush()
+    session.refresh(later)
+    assert not later.forecast_stale
+    payrun.flag_outdated_forecasts(session, emp)
+    assert later.forecast_stale
 
 
 def test_salary_cleanup_after_employer_removed(session, household):
