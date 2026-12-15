@@ -179,6 +179,59 @@ def test_salary_preview_beyond_published_rules(session, household):
     assert result.baseline.days[-1].balance_pence == run.net_pence
 
 
+def test_paired_shift_uses_last_date_and_ignores_settled_pair(session, household):
+    from app.persistence.models import ExpectedMatch, Transaction, TransactionStatus
+
+    _, a, _ = employment(session, household)
+    b = Account(household_id=household.id, type="joint", opening_date=TODAY, name="Joint")
+    session.add(b)
+    session.flush()
+    rule = TransferRule(
+        household_id=household.id,
+        name="Fund",
+        source_account_id=a.id,
+        dest_account_id=b.id,
+        amount_spec='{"kind":"fixed","pence":4000}',
+        frequency=Frequency.monthly,
+        day_of_month=20,
+        start_date=TODAY.replace(day=20),
+    )
+    session.add(rule)
+    session.flush()
+    schedule.rematerialize_transfer_rule(session, rule, today=TODAY, horizon_days=25)
+    s = scenario.create_scenario(session, household.id, "Move twice")
+    legs = list(session.scalars(select(ExpectedMovement).order_by(ExpectedMovement.account_id)))
+    assert len(legs) == 2
+    for day, leg in enumerate(legs, 21):
+        scenario.add_op(
+            session,
+            s,
+            kind=ScenarioOpKind.shift,
+            expected_movement_id=leg.id,
+            expected_date=TODAY.replace(day=day),
+        )
+    for account, amount in [(a, -4000), (b, 4000)]:
+        result = scenario.run(session, s, account, 25, TODAY)
+        assert [
+            (d.date.day, d.movements_pence) for d in result.projection.days if d.movements_pence
+        ] == [(22, amount)]
+    for leg in legs:
+        txn = Transaction(
+            account_id=leg.account_id,
+            amount_pence=leg.amount_pence,
+            payee="Done",
+            date=leg.expected_date,
+            status=TransactionStatus.cleared,
+        )
+        session.add(txn)
+        session.flush()
+        session.add(ExpectedMatch(movement_id=leg.id, transaction_id=txn.id, matched_pence=4000))
+    session.flush()
+    for account in (a, b):
+        result = scenario.run(session, s, account, 25, TODAY)
+        assert result.projection.days == result.baseline.days
+
+
 def test_zero_salary_can_be_replaced_without_changing_baseline(session, household):
     from app.domain import payroll
 
