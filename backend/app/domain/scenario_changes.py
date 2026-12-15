@@ -187,6 +187,7 @@ def salary_rows(
         )
     )
     protected = protected_run_ids(session, [r for r, _ in rows])
+    outdated = frozenset(r.id for r in payrun.outdated_forecasts(session, emp))
     carry: dict[str, tuple[int, int]] = {}
     result = []
     seen: set[int] = set()
@@ -199,6 +200,7 @@ def salary_rows(
             continue
         if (
             run.forecast_stale
+            or run.id in outdated
             or run.id in seen
             or movement.expected_date != run.pay_date
             or movement.amount_pence != run.net_pence
@@ -231,7 +233,10 @@ def salary_rows(
             ),
             allow_stale_rules=True,
             preview=payrun.SalaryPreview(
-                change.adjusted if isinstance(change, Salary) else int, gross_delta, tax_delta
+                change.adjusted if isinstance(change, Salary) else int,
+                gross_delta,
+                tax_delta,
+                outdated,
             ),
         )
         taxable = json.loads(preview.calculation_inputs or "{}")["taxable_pence"]

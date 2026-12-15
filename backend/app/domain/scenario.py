@@ -220,6 +220,7 @@ def run(session: Session, scenario: Scenario, account: Account,
     end = today + timedelta(days=days)
 
     ops: list[ScenarioOp] = []
+    overdue: dict[int, dict[int, tuple[ExpectedMovement, ExpectedMovement]]] = {}
     # Keep both legs adjacent in creation order. A later change on either
     # side must supersede the same shift on both accounts.
     for change in sorted(scenario.ops, key=lambda op: op.id):
@@ -242,6 +243,8 @@ def run(session: Session, scenario: Scenario, account: Account,
             continue
         ops.append(change)
         debit, credit = paired[0]
+        if source.expected_date <= today and change.kind is ScenarioOpKind.shift:
+            overdue.setdefault(rule.id, {})[debit.id] = (debit, credit)
         ops.append(ScenarioOp(kind=change.kind, expected_date=change.expected_date,
                               expected_movement_id=credit.id if source == debit else debit.id))
     shifted_ids = tuple(
@@ -267,7 +270,9 @@ def run(session: Session, scenario: Scenario, account: Account,
                 raise ScenarioError("Transfer schedule unavailable")
             if account.id not in (rule.source_account_id, rule.dest_account_id):
                 continue
-            for debit, credit in changes.funding_rows(session, rule, today, adjusted_end):
+            pairs = changes.funding_rows(session, rule, today, adjusted_end)
+            pairs.extend(overdue.get(rule.id, {}).values())
+            for debit, credit in pairs:
                 if changes.active(op, debit.expected_date):
                     if debit.id is None:
                         sign = -1 if debit.account_id == account.id else 1
