@@ -242,7 +242,8 @@ def run(session: Session, scenario: Scenario, account: Account,
                         op.expected_movement_id for op in ops
                         if op.kind is ScenarioOpKind.shift and op.expected_movement_id is not None
                         and op.expected_date is not None and today < op.expected_date <= end)
-    rows = _movement_rows(session, account.id, today, end, include_ids=shifted_ids)
+    rows = _movement_rows(session, account.id, today, end, include_ids=shifted_ids,
+                          include_zero=True)
     base_rows = [(d, amt) for _, d, amt in rows if today < d <= end]
     adjusted_end = max([end, *(day for _, day, _ in rows)])
     replacements: dict[int, int] = {}

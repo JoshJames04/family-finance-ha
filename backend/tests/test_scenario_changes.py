@@ -168,6 +168,27 @@ def test_salary_preview_beyond_published_rules(session, household):
     assert result.baseline.days[-1].balance_pence == run.net_pence
 
 
+def test_zero_salary_can_be_replaced_without_changing_baseline(session, household):
+    from app.domain import payroll
+
+    emp, account, _ = employment(session, household)
+    payroll.add_salary_revision(session, emp, date(2025, 4, 1), 0)
+    schedule.rematerialize_employment(session, emp, today=TODAY, horizon_days=30)
+    s = scenario.create_scenario(session, household.id, "New pay")
+    scenario.add_op(
+        session,
+        s,
+        kind=ScenarioOpKind.add,
+        label="New pay",
+        expected_date=TODAY,
+        account_id=account.id,
+        options=Salary(type="salary", employer_id=emp.id, mode="replace", value=3600000),
+    )
+    result = scenario.run(session, s, account, 30, TODAY)
+    assert result.baseline.days[-1].balance_pence == 0
+    assert result.projection.days[-1].balance_pence > 0
+
+
 def test_negative_salary():
     with pytest.raises(ValueError, match="negative"):
         Salary(type="salary", employer_id=1, mode="delta", value=-200).adjusted(100)
