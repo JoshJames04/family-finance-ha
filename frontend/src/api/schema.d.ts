@@ -8430,7 +8430,7 @@ export interface components {
          * TransactionSource
          * @enum {string}
          */
-        TransactionSource: "manual" | "starling" | "excel_import" | "file_import" | "system" | "manual_verification";
+        TransactionSource: "manual" | "starling" | "enable_banking" | "excel_import" | "file_import" | "system" | "manual_verification";
         /** TransactionSplitIn */
         TransactionSplitIn: {
             /** Category Id */

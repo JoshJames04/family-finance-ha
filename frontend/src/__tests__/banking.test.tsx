@@ -70,6 +70,32 @@ describe("Banking", () => {
     });
   });
 
+  it("submits a read-only UK session only to the chosen provider and clears it on close", async () => {
+    const calls: { url: string; method: string; body: string }[] = [];
+    stubFetch(calls);
+    const user = userEvent.setup();
+    render(<MemoryRouter><Banking /></MemoryRouter>);
+    const connect = await screen.findByRole("button", { name: /Connect Starling/ });
+    await user.click(connect);
+    await user.selectOptions(screen.getByLabelText("Provider"), "enable_banking");
+    expect(screen.queryByLabelText(/Personal access token/)).toBeNull();
+    await user.type(screen.getByLabelText("Application ID"), "app");
+    await user.type(screen.getByLabelText("Authorised session ID"), "session");
+    const key = new File(["synthetic"], "app.pem");
+    Object.defineProperty(key, "text", { value: async () => "synthetic" });
+    await user.upload(screen.getByLabelText("Application RSA key"), key);
+    expect(screen.getByRole<HTMLButtonElement>("button", {name: "Connect"}).disabled).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => {
+      const body = JSON.parse(calls.find((c) =>
+        c.method === "POST" && c.url.endsWith("/banking/connections"))!.body);
+      expect(body.provider).toBe("enable_banking");
+      expect(JSON.parse(body.token)).toEqual({ application: "app", session: "session", key: "synthetic" });
+    });
+    await user.click(await screen.findByRole("button", { name: /Connect Starling/ }));
+    expect(screen.getByLabelText<HTMLInputElement>(/Personal access token/).value).toBe("");
+  });
+
   it("renders a connection with status and fires sync", async () => {
     const calls: { url: string; method: string; body: string }[] = [];
     stubFetch(calls, { connections: [CONNECTION] });

@@ -271,3 +271,53 @@ by moving a fixed recurring rule to a shared bills account or extending a
 fixed one-off into a standing top-up. Use the Shared approval flow for changes
 to fixed standing amounts. Percentage and budget-linked rules retain their
 normal editing flow.
+
+## Another UK bank (optional)
+
+Starling, manual accounts and statement imports remain independent. For UK banks
+other than Starling we use [Enable Banking](https://enablebanking.com/open-banking-apis).
+A single adapter covers multiple institutions where the bank offers the necessary
+data. Check your bank, account type and [access terms](https://enablebanking.com/terms/)
+before proceeding. Limited linked-account access has restrictions. Broader use can
+require a commercial agreement and [monthly charges](https://enablebanking.com/docs/faq).
+Family Finance does not sign you up, supply credentials or buy a plan.
+
+1. In your own [provider application](https://enablebanking.com/docs/api/control-panel/),
+   enable **only account information (AIS)**. Keep the RSA private key safe.
+   Use a dedicated application for this household. Do not use a key shared with other services.
+2. Complete the provider's [bank authorisation and session creation](https://enablebanking.com/docs/api/reference/)
+   outside Family Finance. Choose a UK bank and grant read access to the intended
+   accounts. You need the application ID, the authorised session ID and your
+   unencrypted RSA PEM file (2048 to 4096 bits). The session ID differs from
+   the temporary consent code. This is an advanced integration for users with
+   API access. There is no in-app bank sign-in or credentials broker.
+3. On a trusted HTTPS connection, open **Banking**, choose **Connect** and select
+   **Enable Banking (UK)**. Enter the IDs and select the PEM file. Check each
+   proposed GBP account before creating or linking it. Link only one active feed
+   to an account. Use a clear label for each connection.
+4. Run **Sync now** and check the balances and history. Only booked GBP transactions
+   with stable entry references and a booking date are accepted. Incomplete
+   results fail the feed without advancing the cursor. Check **Review** for possible
+   overlaps with imports or manual entries. Scheduled sync honours provider retry
+   windows. A bank that lacks these fields or booked balances may be unsuitable.
+   Check provider limits before choosing a short refresh interval.
+5. For renewal, authorise a fresh session outside the app, use **Replace token**
+   on the same connection and discover accounts again. Check for new proposals
+   if the bank changes its account identifiers. **Disconnect** removes local
+   credentials and stops future sync while preserving ledger history. Revoke
+   consent at the bank or provider separately. Rotate the application key
+   there too if it has been exposed.
+
+### Handling credentials and upgrades
+
+The local vault encrypts the credentials as a single secret. Protect the host,
+vault key, provider key and backups. The backend signs short-lived requests
+locally. Only HTTPS GET requests to the fixed Enable Banking API host are used
+by this adapter. Redirects are rejected. An inactive application, payment-enabled
+application or expired consent fails validation. No application private key goes
+to the provider. No real credentials should be shared in support reports.
+
+Back up before upgrading. Migration 0085 widens the transaction source constraint.
+Downgrade refuses to discard or relabel connector history. If this provider has
+been used, restore a pre-upgrade backup in isolation and account for newer activity
+before rolling back.

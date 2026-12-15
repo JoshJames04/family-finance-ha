@@ -77,8 +77,8 @@ tax corrections, loan attribution, and seasonal actual versus committed budgets.
   National Insurance, student loans, pension and payslip reconciliation.
   Overtime is grouped into Monday–Sunday weekly sheets, including historical
   entries, with week-level submit/approve/reject and individual entry actions.
-- **Banking** — secure, read-only Starling Bank synchronisation with duplicate
-  detection, automatic categorisation and reconciliation. Categories resolve
+- **Banking** — read-only sync with Starling or an optional [UK Enable Banking session](docs/SECURITY.md#another-uk-bank-optional). Duplicate
+  detection, automatic categorisation and reconciliation share a common pipeline. Categories resolve
   automatically: matched bills inherit their commitment's category, the
   household-owned bank-category map auto-applies, and payee rules learn from
   every confirmed correction. Settings shows whether automatic sync is enabled
@@ -123,7 +123,7 @@ With the Family Finance integration, Energy automatically links a single Home As
 | Database | SQLite (persistent volume, WAL mode) |
 | Hosting | Home Assistant OS app (ingress) |
 | HA integration | Custom integration (sensors + services) |
-| Banking | Starling Bank API (read-only) |
+| Banking | Starling or Enable Banking UK (read-only) |
 | CI/CD | GitHub Actions |
 
 Full rationale and trade-offs are documented in

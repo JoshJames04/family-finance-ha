@@ -2058,7 +2058,7 @@ class BankConnectionOut(BaseModel):
 
 
 class BankConnectIn(BaseModel):
-    provider: str = Field(pattern="^starling$")
+    provider: str = Field(pattern="^(starling|enable_banking)$")
     token: SecretStr
     label: str | None = Field(default=None, max_length=200)
 

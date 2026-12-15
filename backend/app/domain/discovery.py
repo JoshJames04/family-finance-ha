@@ -28,6 +28,7 @@ from app.persistence.models import (
     Account,
     BankAccountMapping,
     BankConnection,
+    BankProvider,
     ConnStatus,
     MappingStatus,
     SyncCursor,
@@ -93,7 +94,8 @@ def defer_unavailable_spaces(session: Session, conn: BankConnection,
             BankAccountMapping.external_uid.in_(parents),
             BankAccountMapping.account_id.is_not(None))):
         assert mapping.account_id is not None
-        cursor = syncdom.cursor_for(session, mapping.account_id, TransactionSource.starling)
+        cursor = syncdom.cursor_for(
+            session, mapping.account_id, TransactionSource(conn.provider.value))
         cursor.status = SyncStatus.failed
         cursor.error = "Spaces unavailable — check Spaces read permission"
         cursor.retry_at = max(cursor.retry_at, retry_at) if cursor.retry_at else retry_at
@@ -167,6 +169,28 @@ def link(session: Session, mapping: BankAccountMapping,
     """User confirms a mapping to an existing internal account."""
     if account.household_id != mapping.household_id:
         raise DiscoveryError("account belongs to another household")
+    connection = session.get(BankConnection, mapping.connection_id)
+    if connection and mapping.id is not None:
+        # A second feed could restamp the opening balance of an unrelated
+        # account. A renewed consent uses the existing mapping instead.
+        other = select(BankAccountMapping.id).join(BankConnection).where(
+            BankAccountMapping.id != mapping.id,
+            BankAccountMapping.household_id == mapping.household_id,
+            BankAccountMapping.status == MappingStatus.linked,
+            BankConnection.status.in_([ConnStatus.connected, ConnStatus.degraded]),
+        )
+        if connection.provider == BankProvider.enable_banking:
+            if mapping.status == MappingStatus.closed or connection.status == ConnStatus.revoked:
+                raise DiscoveryError("Renew bank consent and discover accounts first")
+            conflict = other.where(
+                (BankAccountMapping.account_id == account.id)
+                | ((BankConnection.provider == BankProvider.enable_banking)
+                   & (BankAccountMapping.external_uid == mapping.external_uid)))
+        else:
+            conflict = other.where(BankAccountMapping.account_id == account.id,
+                                   BankConnection.provider == BankProvider.enable_banking)
+        if session.scalar(conflict.limit(1)) is not None:
+            raise DiscoveryError("Already linked to an active bank feed. Disconnect it first.")
     mapping.account_id = account.id
     mapping.status = MappingStatus.linked
     session.flush()
@@ -246,7 +270,7 @@ def reconcile_synced_balances(session: Session, conn: BankConnection,
         SyncCursor, SyncCursor.account_id == Account.id).where(
             Account.id.in_(account_ids), Transaction.date < Account.opening_date,
             Transaction.status != TransactionStatus.void,
-            SyncCursor.source == TransactionSource.starling,
+            SyncCursor.source == TransactionSource(conn.provider.value),
             SyncCursor.status == SyncStatus.completed).distinct()))
     if not repair_ids:
         return 0

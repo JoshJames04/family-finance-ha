@@ -155,7 +155,8 @@ def record_api_error(session: Session, conn: BankConnection,
                 BankAccountMapping.status == MappingStatus.linked,
                 BankAccountMapping.account_id.is_not(None))):
             assert mapping.account_id is not None
-            cursor = syncdom.cursor_for(session, mapping.account_id, TransactionSource.starling)
+            cursor = syncdom.cursor_for(
+                session, mapping.account_id, TransactionSource(conn.provider.value))
             cursor.status = SyncStatus.failed
             cursor.error = conn.last_error
             cursor.retry_at = retry_at
@@ -183,7 +184,7 @@ def connection_retry_at(session: Session, conn: BankConnection,
             BankAccountMapping, BankAccountMapping.account_id == SyncCursor.account_id).where(
                 BankAccountMapping.connection_id == conn.id,
                 BankAccountMapping.status == MappingStatus.linked,
-                SyncCursor.source == TransactionSource.starling,
+                SyncCursor.source == TransactionSource(conn.provider.value),
                 SyncCursor.retry_at > now))
         if legacy is not None:
             candidates.append(legacy)

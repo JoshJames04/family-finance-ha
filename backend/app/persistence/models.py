@@ -194,6 +194,7 @@ class TransactionStatus(enum.StrEnum):
 class TransactionSource(enum.StrEnum):
     manual = "manual"
     starling = "starling"
+    enable_banking = "enable_banking"
     excel_import = "excel_import"
     file_import = "file_import"
     system = "system"
@@ -212,7 +213,7 @@ class Transaction(TimestampMixin, Base):
             "status IN ('pending','cleared','reconciled','void')",
             name="ck_transaction_status"),
         CheckConstraint(
-            "source IN ('manual','starling','excel_import','file_import',"
+            "source IN ('manual','starling','enable_banking','excel_import','file_import',"
             "'system','manual_verification')",
             name="ck_transaction_source"),
     )
@@ -2080,6 +2081,7 @@ class VaultEntry(TimestampMixin, Base):
 
 class BankProvider(enum.StrEnum):
     starling = "starling"
+    enable_banking = "enable_banking"
 
 
 class ConnStatus(enum.StrEnum):

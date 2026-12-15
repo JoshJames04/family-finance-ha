@@ -116,10 +116,13 @@ def _sync_tick(session: Session, *, claims: ExitStack,
     conns = {c.id: c for c in session.scalars(select(BankConnection).where(
         BankConnection.status.in_(
             [ConnStatus.connected, ConnStatus.degraded])))}
+    from app.integrations.enable_banking import client_for
+    clients = {cid: client_for(c.provider, client) for cid, c in conns.items()}
     backing_off = set(session.scalars(select(BankAccountMapping.connection_id).join(
-        SyncCursor, SyncCursor.account_id == BankAccountMapping.account_id).where(
+        SyncCursor, SyncCursor.account_id == BankAccountMapping.account_id).join(
+        BankConnection, BankConnection.id == BankAccountMapping.connection_id).where(
             BankAccountMapping.status == MappingStatus.linked,
-            SyncCursor.source == TransactionSource.starling,
+            SyncCursor.source == BankConnection.provider,
             SyncCursor.retry_at > now)))
     ownership: dict[int, bool] = {}
     completed_accounts: dict[int, set[int]] = {}
@@ -135,12 +138,13 @@ def _sync_tick(session: Session, *, claims: ExitStack,
         if conn is None or m.account_id is None \
                 or not bankdom.syncable(conn):
             continue
+        client = clients[conn.id]
         if bankdom.connection_retry_at(session, conn, now=now) is not None:
             continue
         cursor = syncdom.cursor_for(session, m.account_id,
-                                    TransactionSource.starling)
+                                    TransactionSource(conn.provider.value))
         cursors_by_conn.setdefault(conn.id, []).append(cursor)
-        refreshed = (m.account_id, TransactionSource.starling) in queued
+        refreshed = (m.account_id, TransactionSource(conn.provider.value)) in queued
         if not refreshed and not _due(cursor, now, interval_seconds):
             continue
         if conn.id not in ownership:
@@ -194,7 +198,7 @@ def _sync_tick(session: Session, *, claims: ExitStack,
         cursor.refresh_requested = False
         try:
             run = syncdom.sync_account(
-                session, account, TransactionSource.starling,
+                session, account, TransactionSource(conn.provider.value),
                 _starling_fetch(client, token, m,
                                 on_error=partial(bankdom.record_api_error, session, conn)))
         except syncdom.SyncBusy:
@@ -213,8 +217,9 @@ def _sync_tick(session: Session, *, claims: ExitStack,
             continue
         try:
             discdom.reconcile_synced_balances(
-                session, conn, client, tokens[cid], account_ids, interval_seconds=interval_seconds)
-            if discdom.unavailable_spaces(client):
+                session, conn, clients[cid], tokens[cid], account_ids,
+                interval_seconds=interval_seconds)
+            if discdom.unavailable_spaces(clients[cid]):
                 refresh_succeeded.discard(cid)
         except Exception as exc:
             bankdom.record_api_error(

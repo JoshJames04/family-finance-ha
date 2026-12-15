@@ -84,7 +84,7 @@ def _status(request: Request, session: Session, household_id: int,
             cursor = (
                 session.scalar(select(SyncCursor).where(
                     SyncCursor.account_id == lm.account_id,
-                    SyncCursor.source == TransactionSource.starling))
+                    SyncCursor.source == TransactionSource(c.provider.value)))
                 if lm is not None and lm.account_id is not None else None)
             retry_at = cursor.retry_at if cursor else None
             if connection_retry is not None:
@@ -95,7 +95,7 @@ def _status(request: Request, session: Session, household_id: int,
             last_attempt = (
                 session.scalar(select(func.max(SyncRun.started_at)).where(
                     SyncRun.account_id == lm.account_id,
-                    SyncRun.source == TransactionSource.starling))
+                    SyncRun.source == TransactionSource(c.provider.value)))
                 if lm is not None and lm.account_id is not None else None)
             statuses.append(schemas.ConnectionSyncStatusOut(
                 connection_id=c.id,
