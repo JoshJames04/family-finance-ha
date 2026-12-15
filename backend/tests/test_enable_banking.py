@@ -107,8 +107,15 @@ def test_connect_refresh_renew_and_disconnect(provider, token, session, househol
     assert "PRIVATE" not in out.model_dump_json()
     conn = session.get(BankConnection, out.id)
     assert banks.token(session, conn, ring) == token
+    provider["balances"]["balances"][0].update(
+        balance_type="CLBD", reference_date="2026-03-01", last_committed_transaction="older"
+    )
     account = Account(
-        household_id=household.id, name="Local", type="personal", opening_date=date(2026, 1, 1)
+        household_id=household.id,
+        name="Local",
+        type="personal",
+        opening_date=date(2026, 3, 3),
+        opening_balance_pence=12500,
     )
     session.add(account)
     session.flush()
@@ -122,6 +129,9 @@ def test_connect_refresh_renew_and_disconnect(provider, token, session, househol
         == 1
     )
     assert mapping.balance_pence == -215
+    assert mapping.balance_at.date() == date(2026, 3, 1)
+    discovery.sync_balances(session, conn, client, token, reconcile_opening=True)
+    assert account.opening_balance_pence == 12500
     duplicate = routes.connect(body, household, session, "test", wrong_provider, ring)
     another = session.get(BankConnection, duplicate.id)
     (proposal,) = discovery.discover(session, another, client, token)

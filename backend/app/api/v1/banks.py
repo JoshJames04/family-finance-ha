@@ -261,9 +261,11 @@ def link(
         if acct_type not in ("personal", "joint"):
             raise HTTPException(
                 422, "account_type must be personal or joint")
+        provider = _conn(session, household.id, m.connection_id).provider
+        opening = (m.balance_pence or 0) if provider == BankProvider.starling else 0
         acct = Account(household_id=household.id,
                        name=m.external_label, type=acct_type,
-                       opening_balance_pence=m.balance_pence or 0,
+                       opening_balance_pence=opening,
                        opening_date=date.today())
         session.add(acct)
         session.flush()

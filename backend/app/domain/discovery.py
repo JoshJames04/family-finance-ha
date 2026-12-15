@@ -245,11 +245,15 @@ def sync_balances(session: Session, conn: BankConnection,
         balances.append((m, balance, previous_balance))
     for m, balance, previous_balance in balances:
         m.balance_pence = balance
-        m.balance_at = datetime.now()
+        m.balance_at = (
+            getattr(client, "balance_dates", {}).get(m.external_uid)
+            if conn.provider == BankProvider.enable_banking else datetime.now()
+        )
         banking_events.balance_changed(session, m, previous_balance)
         # Changing stock can include activity not captured by the completed feed.
         # Equality reduces that timing risk; it is not proof of provider atomicity.
-        if (reconcile_opening and m.account_id is not None
+        if (reconcile_opening and conn.provider == BankProvider.starling
+                and m.account_id is not None
                 and previous_balance is not None and previous_balance == balance):
             _reconcile_opening(session, m.account_id, m.balance_pence)
     session.flush()
@@ -265,6 +269,10 @@ def reconcile_synced_balances(session: Session, conn: BankConnection,
     Ordinary incremental sync needs no extra balance request or opening rewrite.
     A discovery-time Spaces cache is too old to repair newly ingested history.
     """
+    # AIS snapshots lack a guaranteed common cutoff with the booked feed.
+    # Never derive an opening ledger amount from two reads of a stale snapshot.
+    if conn.provider != BankProvider.starling:
+        return 0
     repair_ids = set(session.scalars(select(Account.id).join(
         Transaction, Transaction.account_id == Account.id).join(
         SyncCursor, SyncCursor.account_id == Account.id).where(

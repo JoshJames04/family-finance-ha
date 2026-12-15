@@ -184,6 +184,12 @@ export function Banking() {
                       {STATUS_COPY[c.status] ?? c.status}
                     </Badge>
                   </div>
+                  {c.provider === "enable_banking" && (
+                    <p className="text-[12px] text-fg-muted">
+                      Booked balances can lag payments. New accounts start at zero.
+                      Verify the opening balance in Accounts after the first sync.
+                    </p>
+                  )}
                   {c.scopes && (
                     <div className="flex flex-wrap gap-1">
                       {c.scopes.split(/[ ,]+/).filter(Boolean).slice(0, 8).map((s) => (
@@ -255,6 +261,7 @@ export function Banking() {
               >
                 <ul className="divide-y divide-border">
                   {linked.map((m) => {
+                    const booked = conns.some(c => c.id === m.connection_id && c.provider === "enable_banking");
                     const acct = m.account_id != null ? acctById.get(m.account_id) : undefined;
                     return (
                       <li key={m.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
@@ -269,7 +276,8 @@ export function Banking() {
                           <div className="text-right">
                             <Money pence={m.balance_pence} className="text-[13.5px] font-semibold" />
                             <p className="text-[11.5px] text-fg-subtle">
-                              {m.balance_at ? formatRelativeDays(m.balance_at.slice(0, 10)) : ""}
+                              {booked ? "Booked " + (m.balance_at?.slice(0, 10) ?? "(date unavailable)")
+                                : m.balance_at ? formatRelativeDays(m.balance_at.slice(0, 10)) : ""}
                             </p>
                           </div>
                         )}

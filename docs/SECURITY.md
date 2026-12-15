@@ -295,7 +295,10 @@ Family Finance does not sign you up, supply credentials or buy a plan.
    **Enable Banking (UK)**. Enter the IDs and select the PEM file. Check each
    proposed GBP account before creating or linking it. Link only one active feed
    to an account. Use a clear label for each connection.
-4. Run **Sync now** and check the balances and history. Only booked GBP transactions
+4. Run **Sync now** and check the balances and history. A booked balance
+   can lag the transactions. The adapter displays it separately, with the
+   reporting date when known. It never adjusts your opening ledger balance.
+   New accounts start at zero. Verify the opening in **Accounts** after syncing. Only booked GBP transactions
    with stable entry references and a booking date are accepted. Incomplete
    results fail the feed without advancing the cursor. Check **Review** for possible
    overlaps with imports or manual entries. Scheduled sync honours provider retry

@@ -131,6 +131,7 @@ class EnableBankingClient:
 
     def __init__(self) -> None:
         self._ids: dict[str, str] = {}
+        self.balance_dates: dict[str, datetime | None] = {}
         self._bearer = ""
         self._fingerprint = ""
 
@@ -203,6 +204,16 @@ class EnableBankingClient:
             for kind in ("ITBD", "CLBD"):
                 for row in rows:
                     if isinstance(row, dict) and row.get("balance_type") == kind:
+                        # Preserve the reporting date. A closing balance can
+                        # predate even the first transaction on the next page.
+                        as_of = row.get("reference_date")
+                        try:
+                            day = date.fromisoformat(as_of) if as_of else None
+                        except (ValueError, TypeError):
+                            raise ValidatorUnavailable("Invalid balance date") from None
+                        self.balance_dates[external_uid] = (
+                            datetime.combine(day, datetime.min.time()) if day else None
+                        )
                         return _money(row.get("balance_amount"))
         raise ValidatorUnavailable("No booked GBP balance available")
 
