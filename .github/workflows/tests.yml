@@ -67,6 +67,7 @@ jobs:
         run: |
           npm --prefix frontend ci --ignore-scripts
           npm --prefix frontend run gen:api
+          npm --prefix frontend/scripts/generator audit --audit-level=high
           git diff --exit-code -- frontend/src/api/schema.d.ts
 
   e2e:
