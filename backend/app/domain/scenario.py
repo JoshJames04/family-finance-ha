@@ -286,7 +286,8 @@ def run(session: Session, scenario: Scenario, account: Account,
         if not emp or emp.household_id != scenario.household_id or (
                 emp.paid_into_account_id != account.id):
             raise ScenarioError("Check the salary receiving account")
-        for movement, net in changes.salary_rows(session, emp, group, today, adjusted_end):
+        for movement, net in changes.salary_rows(
+                session, emp, group, today, adjusted_end, shifted_ids=shifted_ids):
             replacements[movement.id] = net
     adjusted = [(mid, day, replacements.get(mid, amount)) for mid, day, amount in rows]
     scen_rows = _apply_ops(adjusted, ops, account.id,

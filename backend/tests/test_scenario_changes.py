@@ -93,6 +93,22 @@ def test_payroll_only_replaces_projected_net(session, household, mode, value, po
     assert run.net_pence == session.scalar(select(ExpectedMovement)).amount_pence == original
     assert not session.dirty and not session.new
 
+    # Shift the same unpaid salary past its original payday. The temporary
+    # rate still applies to that payroll even after the real payday elapses.
+    shifted = run.pay_date + timedelta(days=5)
+    scenario.add_op(
+        session,
+        s,
+        kind=ScenarioOpKind.shift,
+        expected_movement_id=session.scalar(select(ExpectedMovement)).id,
+        expected_date=shifted,
+    )
+    for start in (run.pay_date, run.pay_date + timedelta(days=1)):
+        moved = scenario.run(session, s, account, 10, start)
+        assert moved.baseline.days[-1].balance_pence == 0
+        assert moved.projection.days[-1].balance_pence == original + delta
+        assert not session.dirty and not session.new
+
 
 @pytest.mark.parametrize("baseline", [12000, 0, None])
 def test_transfer_remains_balanced(session, household, baseline):
