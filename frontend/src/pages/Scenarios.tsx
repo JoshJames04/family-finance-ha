@@ -349,7 +349,7 @@ export function Scenarios() {
         <ScenarioDialog onClose={() => setAddingScenario(false)} onSave={createScenario} />
       )}
       {addingOp === "add" && current && (
-        <ChangeDialog scenarioId={current.id} accounts={accountItems} existing={editing} days={Number(days)}
+        <ChangeDialog scenarioId={current.id} accounts={accountItems} defaultAccount={effectiveAccount} existing={editing} days={Number(days)}
           onClose={() => { setAddingOp(null); setEditing(undefined); }}
           onSaved={() => { setAddingOp(null); setEditing(undefined); setRun(null); refresh(); }} />
       )}
@@ -505,7 +505,8 @@ function fundingStatus(projection: Run["projection"]) {
   return shortfall ? "First projected shortfall · " + formatWeekdayDayMonth(shortfall.date)
     : "Scheduled bills covered at the end of each day in this forecast.";
 }
-function ChangeDialog({ scenarioId, accounts, days, existing, onClose, onSaved }: {
+function ChangeDialog({ scenarioId, accounts, defaultAccount, days, existing, onClose, onSaved }: {
+  defaultAccount: string;
   scenarioId: number;
   accounts: components["schemas"]["AccountOut"][];
   days: number;
@@ -516,7 +517,9 @@ function ChangeDialog({ scenarioId, accounts, days, existing, onClose, onSaved }
   const prior = existing?.options;
   const [type, setType] = useState<string>(prior?.type ?? "once");
   const [label, setLabel] = useState(existing?.label ?? "");
-  const [account, setAccount] = useState(String(existing?.account_id ?? accounts[0]?.id ?? ""));
+  const [selected, setAccount] = useState(String(existing?.account_id ?? ""));
+  const account = selected || defaultAccount;
+  const cashAccount = accounts.find(a => String(a.id) === account)?.id;
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
   const [first, setFirst] = useState(existing?.expected_date ?? toISODate(tomorrow));
@@ -545,7 +548,7 @@ function ChangeDialog({ scenarioId, accounts, days, existing, onClose, onSaved }
   const transfers = rules.data?.items.filter(r => r.active && accountName(r.source_account_id) && accountName(r.dest_account_id)) ?? [];
   const job = eligible.find(j => String(j.id) === empId);
   const rule = transfers.find(r => String(r.id) === ruleId);
-  const aid = type === "salary" ? job?.paid_into_account_id : type === "funding" ? rule?.source_account_id : Number(account);
+  const aid = type === "salary" ? job?.paid_into_account_id : type === "funding" ? rule?.source_account_id : cashAccount;
   const weeks = cadence === "custom" ? unit === "weeks" : cadence.startsWith("weeks");
   const interval = Number(cadence === "custom" ? step : cadence.split("-")[1]);
   const pence = Math.round(Number(amount) * 100);
@@ -628,7 +631,8 @@ function ChangeDialog({ scenarioId, accounts, days, existing, onClose, onSaved }
               {transfers.map(r => <option key={r.id} value={r.id}>{r.name} · {accountName(r.source_account_id)} → {accountName(r.dest_account_id)}</option>)}
             </Select>}</Field>
           : <Field label="Account">{id =>
-            <Select id={id} aria-label="Op account" required value={account} onChange={e => setAccount(e.target.value)}>
+            <Select id={id} aria-label="Op account" required value={cashAccount ?? ""} onChange={e => setAccount(e.target.value)}>
+              {!cashAccount && <option value="">Choose an account</option>}
               {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
             </Select>}</Field>}
         <Field label={type === "salary" && mode === "percent" ? "Change (%)" : type === "funding" ? "New amount (£)" : "Amount (£)"}

@@ -57,7 +57,7 @@ const RUN = {
 
 function stubFetch(
   calls: { url: string; method: string; body: string }[],
-  opts: { scenarios?: object[]; ops?: object[] } = {},
+  opts: { scenarios?: object[]; ops?: object[]; accountsReady?: Promise<void> } = {},
 ) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(
     (input, init) => {
@@ -83,7 +83,8 @@ function stubFetch(
                   : url.includes("/expected-movements")
                     ? []
                     : { items: [], total: 0 };
-      return Promise.resolve(new Response(JSON.stringify(body), {
+      const ready = url.includes("/api/v1/accounts") ? opts.accountsReady : undefined;
+      return Promise.resolve(ready).then(() => new Response(JSON.stringify(body), {
         status: 200, headers: { "Content-Type": "application/json" } }));
     });
 }
@@ -134,6 +135,26 @@ describe("Scenarios", () => {
     await waitFor(() => expect(
       calls.some((c) => c.method === "DELETE" && c.url.includes("/ops/11")),
     ).toBe(true));
+  });
+
+  it("uses the visible account if it arrives after the dialog opens", async () => {
+    const calls: { url: string; method: string; body: string }[] = [];
+    let finish!: () => void;
+    const accountsReady = new Promise<void>(resolve => { finish = resolve; });
+    stubFetch(calls, { scenarios: [SCENARIO], accountsReady });
+    const user = userEvent.setup();
+    render(<MemoryRouter><Scenarios /></MemoryRouter>);
+    await user.click(await screen.findByLabelText(/Add a change/i));
+    await user.selectOptions(screen.getByLabelText("Change type"), "repeat");
+    await user.type(screen.getByLabelText("Op label"), "Income");
+    await user.type(screen.getByLabelText("Op amount"), "500");
+    const preview = screen.getByRole("button", { name: "Preview" }) as HTMLButtonElement;
+    expect(preview.disabled).toBe(true);
+    finish();
+    await waitFor(() => expect(preview.disabled).toBe(false));
+    await user.click(preview);
+    await waitFor(() => expect(calls.some(c => c.url.includes("/preview")
+      && JSON.parse(c.body).account_id === ACCOUNT.id)).toBe(true));
   });
 
   it("previews a year and saves one editable series", async () => {
