@@ -274,8 +274,63 @@ normal editing flow.
 
 ## Another UK bank (optional)
 
-Starling, manual accounts and statement imports remain independent. For UK banks
-other than Starling we use [Enable Banking](https://enablebanking.com/open-banking-apis).
+Starling direct, manual accounts and statement imports work without an Open
+Banking subscription. Choose **Banking → Choose a bank** (or **Connect another**)
+and search by name. **Import a statement** goes straight to the import preview.
+[Starling](https://developer.starlingbank.com/faq) supports personal tokens.
+[Monzo](https://docs.monzo.com/) explicitly restricts its developer API to
+personal use. Most UK institutions require consent through an approved provider.
+
+### Bank and credit card directory
+
+The bundled directory is a snapshot of the [TrueLayer UK provider list](https://auth.truelayer.com/api/providers?country=uk).
+It includes 34 UK options, counting personal and business variants separately.
+The snapshot lets you browse without sending requests to a third party. A listing
+does not guarantee live access. With setup complete, the app checks the
+[provider directory](https://docs.truelayer.com/reference/getproviders) for the configured
+client on opening the picker and again before authorisation. The client ID goes to
+TrueLayer, never your search text or household details. Only UK Open Banking
+products supporting balances, transactions and offline access are offered.
+
+1. An administrator needs a dedicated **TrueLayer Data API v1** app with production
+   access to the desired providers. Check eligibility, prices and approval with
+   TrueLayer first. Family Finance does not provision access, supply keys or
+   enrol you. Use only a data-only client without payment permissions.
+2. In [Console](https://console.truelayer.com/) register
+   `https://console.truelayer.com/redirect-page`. This manual hand-off uses
+   [TrueLayer's console redirect](https://docs.truelayer.com/docs/generate-an-auth-link)
+   intended for testing. It requires an app permitted to use it. This is a
+   self-hosted preview, not a hosted production callback service. Use a trusted
+   private browser over HTTPS. Never register a Home Assistant ingress URL.
+3. Select **Open Banking setup** in the picker. Save the app ID and secret
+   once. This checks the enabled directory. The secret is checked when you
+   finish a connection. Replacing the app affects new links and renewals.
+4. Choose the bank and select bank accounts or credit cards. Follow **Continue**
+   to authorise with the bank. Paste the complete final TrueLayer address into
+   the masked field within ten minutes. Treat the address as a secret. Clear
+   clipboard and browsing history afterwards. Do not share it or enter a PIN,
+   bank password or security code into Family Finance.
+5. Link the discovered GBP accounts carefully, then sync. The app reads booked
+   transactions and balance snapshots. Verify opening balances separately.
+   [Credit card debt and purchases](https://docs.truelayer.com/docs/account-and-card-data)
+   count as negative amounts. For cards without a stable reference, the adapter
+   counts matching amounts, times and descriptions within a day. Check Review
+   if a bank changes a description or timestamp. Never connect the same real
+   account through two providers.
+
+The backend binds a one-time consent to the administrator, app, bank and product.
+It exchanges codes and refresh tokens only at the fixed TrueLayer HTTPS token
+endpoint. Data requests are read-only GETs. Redirects are refused. The client
+secret and refresh token are encrypted in the local vault. New consent may be
+required by the bank. Use **Renew access** on the same connection, then confirm
+any new account mappings. Disconnect removes the local connection credential,
+not the shared application settings. Revoke access with the bank too. Migration
+0086 records the selected product and extends transaction provenance. Back up
+before upgrading. Downgrade is blocked if it would lose TrueLayer history.
+
+### Existing Enable Banking sessions
+
+For households with a pre-authorised session, use [Enable Banking](https://enablebanking.com/open-banking-apis).
 A single adapter covers multiple institutions where the bank offers the necessary
 data. Check your bank, account type and [access terms](https://enablebanking.com/terms/)
 before proceeding. Limited linked-account access has restrictions. Broader use can
@@ -291,8 +346,8 @@ Family Finance does not sign you up, supply credentials or buy a plan.
    unencrypted RSA PEM file (2048 to 4096 bits). The session ID differs from
    the temporary consent code. This is an advanced integration for users with
    API access. There is no in-app bank sign-in or credentials broker.
-3. On a trusted HTTPS connection, open **Banking**, choose **Connect** and select
-   **Enable Banking (UK)**. Enter the IDs and select the PEM file. Check each
+3. On a trusted HTTPS connection, open **Banking**, open the bank picker and select
+   **Already have an Enable Banking session?**. Enter the IDs and select the PEM file. Check each
    proposed GBP account before creating or linking it. Link only one active feed
    to an account. Use a clear label for each connection.
 4. Run **Sync now** and check the balances and history. A booked balance

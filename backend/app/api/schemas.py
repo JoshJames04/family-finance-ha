@@ -2050,6 +2050,7 @@ class BankConnectionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     provider: str
+    bank_route: str | None = None
     label: str | None
     status: str
     scopes: str

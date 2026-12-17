@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.api import schemas
 from app.api.audit import emit
 from app.api.deps import ActorDep, HouseholdDep, SessionDep, require_admin
+from app.api.v1 import uk_banks
 from app.domain import appconfig, banks, discovery, settle, vault
 from app.domain import sync as sync_domain
 from app.domain.banks import (
@@ -47,6 +48,7 @@ from app.persistence.models import (
 log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/banking", tags=["banking"])
+router.include_router(uk_banks.router)
 
 
 def _client(request: Request) -> BankClient:

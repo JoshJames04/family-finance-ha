@@ -134,12 +134,13 @@ class EnableBankingClient:
         self.balance_dates: dict[str, datetime | None] = {}
         self._bearer = ""
         self._fingerprint = ""
+        self._bank_name = "Enable Banking"
 
     def validate_token(self, token: str) -> TokenInfo:
         accounts = self.accounts(token)
         if not accounts:
             raise TokenRejected("No eligible GBP accounts")
-        return TokenInfo(REQUIRED_SCOPES, "Enable Banking")
+        return TokenInfo(REQUIRED_SCOPES, self._bank_name)
 
     def accounts(self, token: str) -> list[DiscoveredAccount]:
         session_id, bearer = _credentials(token)
@@ -186,6 +187,7 @@ class EnableBankingClient:
         except (KeyError, TypeError, AttributeError, ValueError):
             raise ValidatorUnavailable("Incomplete bank account identities or consent") from None
         self._ids = {row.external_uid: ids[row.external_uid] for row in result}
+        self._bank_name = str(bank["name"])[:200]
         self._bearer = bearer
         self._fingerprint = hashlib.sha256(token.encode()).hexdigest()
         return result
@@ -251,4 +253,7 @@ class EnableBankingClient:
 def client_for(provider: BankProvider, starling: BankClient) -> BankClient:
     if provider == BankProvider.enable_banking:
         return EnableBankingClient()
+    if provider == BankProvider.truelayer:
+        from app.integrations.truelayer import TrueLayerClient
+        return TrueLayerClient()
     return starling

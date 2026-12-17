@@ -174,14 +174,14 @@ def _conflicts(session: Session, connection: BankConnection,
         BankAccountMapping.status == MappingStatus.linked,
         BankConnection.status.in_([ConnStatus.connected, ConnStatus.degraded]),
     )
-    if connection.provider == BankProvider.enable_banking:
+    if connection.provider != BankProvider.starling:
         conflict = other.where(
             (BankAccountMapping.account_id == account_id)
-            | ((BankConnection.provider == BankProvider.enable_banking)
+            | ((BankConnection.provider == connection.provider)
                & (BankAccountMapping.external_uid == mapping.external_uid)))
     else:
         conflict = other.where(BankAccountMapping.account_id == account_id,
-                               BankConnection.provider == BankProvider.enable_banking)
+                               BankConnection.provider != BankProvider.starling)
     return session.scalar(conflict.limit(1)) is not None
 
 
@@ -200,7 +200,7 @@ def link(session: Session, mapping: BankAccountMapping,
         raise DiscoveryError("account belongs to another household")
     connection = session.get(BankConnection, mapping.connection_id)
     if connection and mapping.id is not None:
-        if connection.provider == BankProvider.enable_banking and (
+        if connection.provider != BankProvider.starling and (
                 mapping.status == MappingStatus.closed or connection.status == ConnStatus.revoked):
             raise DiscoveryError("Renew bank consent and discover accounts first")
         if _conflicts(session, connection, mapping, account.id):
@@ -261,7 +261,7 @@ def sync_balances(session: Session, conn: BankConnection,
         m.balance_pence = balance
         m.balance_at = (
             getattr(client, "balance_dates", {}).get(m.external_uid)
-            if conn.provider == BankProvider.enable_banking else datetime.now()
+            if conn.provider != BankProvider.starling else datetime.now()
         )
         banking_events.balance_changed(session, m, previous_balance)
         # Changing stock can include activity not captured by the completed feed.

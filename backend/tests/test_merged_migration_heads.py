@@ -24,7 +24,8 @@ BILL_ORIGIN = "0077_bill_occurrence_origin"
 STATEMENT_ENERGY_HEAD = "0082_merge_statement_energy"
 BILLS_HEAD = "0083_merge_bill_occurrence"
 SCENARIO_HEAD = "0084_scenario_options"
-CURRENT_HEAD = "0085_enable_banking"
+ENABLE_HEAD = "0085_enable_banking"
+CURRENT_HEAD = "0086_truelayer"
 SEASONAL = "0071_seasonal_event_date"
 BONUSES = "0074_employer_bonuses"
 
@@ -42,7 +43,8 @@ def test_migration_history_has_one_head_and_keeps_existing_parents(tmp_path):
         ENERGY_HEAD, STATEMENT_IDENTITY,
     }
     assert script.get_revision(SCENARIO_HEAD).down_revision == BILLS_HEAD
-    assert script.get_revision(CURRENT_HEAD).down_revision == SCENARIO_HEAD
+    assert script.get_revision(ENABLE_HEAD).down_revision == SCENARIO_HEAD
+    assert script.get_revision(CURRENT_HEAD).down_revision == ENABLE_HEAD
     assert set(script.get_revision(BILLS_HEAD).down_revision) == {
         BILL_ORIGIN, STATEMENT_ENERGY_HEAD,
     }
@@ -112,6 +114,9 @@ def test_fresh_database_upgrades_directly_to_combined_head(tmp_path):
     assert "employment_bonus" in inspect(engine).get_table_names()
     assert "statement_bank_identity" in inspect(engine).get_table_names()
     assert "auto_link" in {c["name"] for c in inspect(engine).get_columns("energy_config")}
+    downgrade_one(config)
+    assert set(current_revisions(engine)) == {ENABLE_HEAD}
+    assert "bank_route" not in {c["name"] for c in inspect(engine).get_columns("bank_connection")}
     downgrade_one(config)
     assert set(current_revisions(engine)) == {SCENARIO_HEAD}
     assert "options" in {c["name"] for c in inspect(engine).get_columns("scenario_op")}

@@ -361,7 +361,8 @@ def emit_stale_transitions(session: Session, *, now: datetime,
     rows = session.execute(select(SyncCursor, Account).join(
         Account, SyncCursor.account_id == Account.id).where(
             Account.archived.is_(False),
-            SyncCursor.source.in_([TransactionSource.starling, TransactionSource.enable_banking])))
+            SyncCursor.source.in_([TransactionSource.starling, TransactionSource.enable_banking,
+                                   TransactionSource.truelayer])))
     for cursor, account in rows:
         reference = cursor.last_success_at or cursor.created_at
         if reference is None or (now - reference).total_seconds() < threshold:

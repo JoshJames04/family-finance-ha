@@ -195,6 +195,7 @@ class TransactionSource(enum.StrEnum):
     manual = "manual"
     starling = "starling"
     enable_banking = "enable_banking"
+    truelayer = "truelayer"
     excel_import = "excel_import"
     file_import = "file_import"
     system = "system"
@@ -213,8 +214,8 @@ class Transaction(TimestampMixin, Base):
             "status IN ('pending','cleared','reconciled','void')",
             name="ck_transaction_status"),
         CheckConstraint(
-            "source IN ('manual','starling','enable_banking','excel_import','file_import',"
-            "'system','manual_verification')",
+            "source IN ('manual','starling','enable_banking','truelayer','excel_import',"
+            "'file_import','system','manual_verification')",
             name="ck_transaction_source"),
     )
 
@@ -2082,6 +2083,7 @@ class VaultEntry(TimestampMixin, Base):
 class BankProvider(enum.StrEnum):
     starling = "starling"
     enable_banking = "enable_banking"
+    truelayer = "truelayer"
 
 
 class ConnStatus(enum.StrEnum):
@@ -2108,6 +2110,7 @@ class BankConnection(TimestampMixin, Base):
         ForeignKey("household.id"), nullable=False, index=True)
     provider: Mapped[BankProvider] = mapped_column(
         Enum(BankProvider), nullable=False)
+    bank_route: Mapped[str | None] = mapped_column(String(128), nullable=True)
     vault_ref: Mapped[str] = mapped_column(
         String(128), nullable=False)
     label: Mapped[str | None] = mapped_column(

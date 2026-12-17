@@ -22,14 +22,21 @@ const MAPPING = {
 
 function stubFetch(
   calls: { url: string; method: string; body: string }[],
-  opts: { connections?: object[]; mappings?: object[] } = {},
+  opts: { configured?: boolean; connections?: object[]; mappings?: object[] } = {},
 ) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(
     (input, init) => {
       const url = String(input);
       const method = init?.method ?? "GET";
       calls.push({ url, method, body: String(init?.body ?? "") });
-      const body = method !== "GET"
+      const body = url.endsWith("/uk/banks")
+        ? { configured: !!opts.configured, verified: !!opts.configured, institutions: [
+          { id: "ob-amex", name: "American Express", products: ["cards"] },
+          { id: "ob-monzo", name: "Monzo", products: ["accounts", "cards"] },
+        ] }
+        : url.endsWith("/uk/start") ? { url: "https://auth.truelayer.com/?state=test" }
+        : url.endsWith("/uk/finish") ? { ...CONNECTION, label: "American Express", provider: "truelayer" }
+        : method !== "GET"
         ? { ok: true }
         : url.includes("/api/v1/households")
           ? { items: [{ id: 1, name: "Home" }], total: 1 }
@@ -57,7 +64,8 @@ describe("Banking", () => {
     stubFetch(calls);
     const user = userEvent.setup();
     render(<MemoryRouter><Banking /></MemoryRouter>);
-    await user.click(await screen.findByRole("button", { name: /Connect Starling/ }));
+    await user.click(await screen.findByRole("button", { name: /Choose a bank/ }));
+    await user.click(screen.getByRole("button", { name: "Starling" }));
     await user.type(screen.getByLabelText(/Personal access token/), "tok_test_123");
     await user.type(screen.getByLabelText("Label"), "Joint");
     await user.click(screen.getByRole("button", { name: "Connect" }));
@@ -75,9 +83,9 @@ describe("Banking", () => {
     stubFetch(calls);
     const user = userEvent.setup();
     render(<MemoryRouter><Banking /></MemoryRouter>);
-    const connect = await screen.findByRole("button", { name: /Connect Starling/ });
+    const connect = await screen.findByRole("button", { name: /Choose a bank/ });
     await user.click(connect);
-    await user.selectOptions(screen.getByLabelText("Provider"), "enable_banking");
+    await user.click(screen.getByRole("button", { name: /Enable Banking session/ }));
     expect(screen.queryByLabelText(/Personal access token/)).toBeNull();
     await user.type(screen.getByLabelText("Application ID"), "app");
     await user.type(screen.getByLabelText("Authorised session ID"), "session");
@@ -92,8 +100,45 @@ describe("Banking", () => {
       expect(body.provider).toBe("enable_banking");
       expect(JSON.parse(body.token)).toEqual({ application: "app", session: "session", key: "synthetic" });
     });
-    await user.click(await screen.findByRole("button", { name: /Connect Starling/ }));
+    await user.click(await screen.findByRole("button", { name: /Choose a bank/ }));
+    await user.click(screen.getByRole("button", { name: "Starling" }));
     expect(screen.getByLabelText<HTMLInputElement>(/Personal access token/).value).toBe("");
+  });
+
+  it("finds banks by name or alias and offers statement import before setup", async () => {
+    const calls: { url: string; method: string; body: string }[] = [];
+    stubFetch(calls);
+    const user = userEvent.setup();
+    render(<MemoryRouter><Banking /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: /Choose a bank/ }));
+    await user.type(screen.getByLabelText("Search banks"), "Amex");
+    expect(screen.queryByRole("button", { name: "Monzo" })).toBeNull();
+    await user.click(await screen.findByRole("button", { name: "American Express" }));
+    expect(screen.getByText("Set up UK Open Banking")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Import a statement" }).getAttribute("href"))
+      .toBe("/transactions?import=statement");
+    expect(calls.filter(c => c.method === "POST")).toHaveLength(0);
+  });
+
+  it("starts consent only for the chosen credit card and finishes with bound state", async () => {
+    const calls: { url: string; method: string; body: string }[] = [];
+    stubFetch(calls, { configured: true });
+    const user = userEvent.setup();
+    render(<MemoryRouter><Banking /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: /Choose a bank/ }));
+    await user.click(await screen.findByRole("button", { name: "American Express" }));
+    expect(screen.queryByText("Connect bank accounts")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Connect credit cards" }));
+    const start = calls.find(c => c.url.endsWith("/uk/start"))!;
+    expect(JSON.parse(start.body)).toEqual({ bank: "ob-amex", product: "cards", connection_id: null });
+    const address = "https://console.truelayer.com/redirect-page?code=single&state=test";
+    const input = await screen.findByLabelText<HTMLInputElement>("TrueLayer return address");
+    expect(input.type).toBe("password");
+    await user.type(input, address);
+    await user.click(screen.getByRole("button", { name: "Finish connection" }));
+    const finish = calls.find(c => c.url.endsWith("/uk/finish"))!;
+    expect(JSON.parse(finish.body)).toEqual({ state: "test", redirect: address });
+    expect(calls.every(c => !c.url.includes("single"))).toBe(true);
   });
 
   it("renders a connection with status and fires sync", async () => {

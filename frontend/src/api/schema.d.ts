@@ -3555,6 +3555,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/banking/uk/banks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Directory */
+        get: operations["directory_api_v1_banking_uk_banks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/banking/uk/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Setup */
+        post: operations["setup_api_v1_banking_uk_setup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/banking/uk/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start */
+        post: operations["start_api_v1_banking_uk_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/banking/uk/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish */
+        post: operations["finish_api_v1_banking_uk_finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/banking/connections": {
         parameters: {
             query?: never;
@@ -4329,6 +4397,8 @@ export interface components {
             id: number;
             /** Provider */
             provider: string;
+            /** Bank Route */
+            bank_route?: string | null;
             /** Label */
             label: string | null;
             /** Status */
@@ -5175,6 +5245,21 @@ export interface components {
             /** Next Due At */
             next_due_at: string | null;
         };
+        /** ConsentLink */
+        ConsentLink: {
+            /** Url */
+            url: string;
+        };
+        /** ConsentReturn */
+        ConsentReturn: {
+            /**
+             * Redirect
+             * Format: password
+             */
+            redirect: string;
+            /** State */
+            state: string;
+        };
         /** ContributionMatchIn */
         ContributionMatchIn: {
             /** Transaction Id */
@@ -5455,6 +5540,15 @@ export interface components {
              * @default 3
              */
             min_occurrences: number;
+        };
+        /** Directory */
+        Directory: {
+            /** Configured */
+            configured: boolean;
+            /** Verified */
+            verified: boolean;
+            /** Institutions */
+            institutions: components["schemas"]["Institution"][];
         };
         /** DispatchOut */
         DispatchOut: {
@@ -6230,6 +6324,15 @@ export interface components {
             kind: "income_pct";
             /** Bps */
             bps: number;
+        };
+        /** Institution */
+        Institution: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Products */
+            products: string[];
         };
         /** IntegrationEventOut */
         IntegrationEventOut: {
@@ -7962,6 +8065,28 @@ export interface components {
             /** Event Date */
             event_date?: string | null;
         };
+        /** Selection */
+        Selection: {
+            /** Bank */
+            bank: string;
+            /**
+             * Product
+             * @enum {string}
+             */
+            product: "accounts" | "cards";
+            /** Connection Id */
+            connection_id?: number | null;
+        };
+        /** Setup */
+        Setup: {
+            /** Client Id */
+            client_id: string;
+            /**
+             * Client Secret
+             * Format: password
+             */
+            client_secret: string;
+        };
         /** SharedContributionCycle */
         SharedContributionCycle: {
             /** Profile Id */
@@ -8430,7 +8555,7 @@ export interface components {
          * TransactionSource
          * @enum {string}
          */
-        TransactionSource: "manual" | "starling" | "enable_banking" | "excel_import" | "file_import" | "system" | "manual_verification";
+        TransactionSource: "manual" | "starling" | "enable_banking" | "truelayer" | "excel_import" | "file_import" | "system" | "manual_verification";
         /** TransactionSplitIn */
         TransactionSplitIn: {
             /** Category Id */
@@ -17519,6 +17644,146 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    directory_api_v1_banking_uk_banks_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Directory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setup_api_v1_banking_uk_setup_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-actor-id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Setup"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Directory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_api_v1_banking_uk_start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Selection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentLink"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_api_v1_banking_uk_finish_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
+                "x-actor-id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentReturn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankConnectionOut"];
+                };
             };
             /** @description Validation Error */
             422: {
