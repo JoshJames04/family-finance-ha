@@ -7,11 +7,12 @@
 - Preview recurring income or expenses, salary changes for one employer and changes
   to contributions in Scenarios, without modifying real payroll or transfers.
 - Schedule funding between a main account and a bills space from Upcoming.
-- Connect other UK banks with a separately authorised, read-only Enable Banking
-  session. Existing Starling, statement import and manual workflows remain available.
+- Search UK banks and credit cards by name. Connect through a separately
+  configured TrueLayer Data app with approved access, or import a statement.
+  Starling direct and existing Enable Banking sessions remain available.
 - Upgrade frontend compilation to TypeScript 7 while isolating API generation.
-- Back up before upgrading. Migrations add scenario settings and a bank feed
-  source. Downgrading after using the new feed requires a pre-upgrade backup.
+- Back up before upgrading. Migrations add scenario settings and bank feed
+  sources. Downgrading after using the new feed requires a pre-upgrade backup.
 
 ## 1.6.1
 

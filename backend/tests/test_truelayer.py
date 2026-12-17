@@ -13,7 +13,13 @@ from app.core import scheduler
 from app.core.settings import Settings
 from app.domain import banks, discovery, vault
 from app.integrations import truelayer as tl
-from app.persistence.models import Account, BankConnection, Transaction, TransactionSource
+from app.persistence.models import (
+    Account,
+    BankAccountMapping,
+    BankConnection,
+    Transaction,
+    TransactionSource,
+)
 
 
 def test_uk_directory_and_scopes_for_each_product():
@@ -90,7 +96,11 @@ def provider(monkeypatch):
                     dict(
                         current=Decimal("22.11"),
                         currency="GBP",
-                        update_timestamp="2026-04-01T12:00:00Z",
+                        **(
+                            {"update_timestamp": "2026-04-01T12:00:00Z"}
+                            if "/cards/" in req.full_url
+                            else {}
+                        ),
                     )
                 ]
             }
@@ -158,6 +168,7 @@ def test_connect_sync_renew_disconnect(product, household, session, ring, provid
         == 1
     )
     assert mapping.balance_pence == (-2211 if card else 2211)
+    assert (mapping.balance_at is None) == (not card)
     rows = list(session.scalars(select(Transaction).order_by(Transaction.id)))
     assert [t.amount_pence for t in rows] == ([-252, 100] if card else [-252])
     assert all(t.source == TransactionSource.truelayer for t in rows)
@@ -174,7 +185,30 @@ def test_connect_sync_renew_disconnect(product, household, session, ring, provid
     with pytest.raises(banks.ConnError):
         banks.token(session, conn, ring)
     renew = begin(household, session, ring, product, conn.id)
+    provider["account"]["account_id"] = "changed-by-bank"
+    provider["transactions"] = provider["transactions"][: len(rows)]
     assert routes.finish(renew, household, session, ring, None, "test").id == out.id
+    token = banks.token(session, conn, ring)
+    discovery.discover(session, conn, client, token)
+    replacement = session.scalar(
+        select(BankAccountMapping).where(
+            BankAccountMapping.connection_id == conn.id, BankAccountMapping.id != mapping.id
+        )
+    )
+    assert replacement.external_uid != mapping.external_uid
+    discovery.link(session, replacement, acct)
+    imported = client.feed_items(token, replacement.external_uid, product, date.today().isoformat())
+    assert [t.external_ref for t in imported] == [t.external_ref for t in rows]
+    from app.domain.sync import sync_account
+    from app.integrations.starling import starling_fetch
+
+    run = sync_account(
+        session,
+        acct,
+        TransactionSource.truelayer,
+        starling_fetch(client, token, replacement.external_uid, product),
+    )
+    assert run.inserted == 0 and run.deduped == len(rows)
 
 
 @pytest.mark.parametrize(

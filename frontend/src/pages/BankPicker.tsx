@@ -18,6 +18,12 @@ const aliases: Record<string, string> = {
   "ob-rbs": "RBS", "ob-transferwise": "TransferWise",
 };
 
+function initials(bank: Bank) {
+  const brand = bank.name.replace(/ (Business|Bankline|Personal|\(formerly.*\))$/, "");
+  if (/^[A-Z&]{2,4}$/.test(brand)) return brand;
+  return brand.split(" ").map(word => word[0]).join("").slice(0, 3).toUpperCase();
+}
+
 function products(bank: Bank) {
   if (bank.products.length > 1) return "Accounts & cards";
   return bank.products.includes("cards") ? "Credit cards" : "Bank accounts";
@@ -181,8 +187,9 @@ export function BankPicker({ renewal, onClose, onDirect, onConnected }: {
               setSelected(b.id); setError("");
             }}
             className="flex items-center gap-2.5 rounded-xl border border-border px-3 py-3 text-left hover:bg-surface-2">
-            <span aria-hidden className="shrink-0 grid place-items-center rounded-lg bg-surface-2 text-xs font-semibold size-8">
-              {b.name.replace(/[^a-zA-Z ]/g, "").split(" ").map(s => s[0]).join("").slice(0, 2).toUpperCase()}
+            <span aria-hidden className="shrink-0 grid place-items-center rounded-lg bg-surface-2 text-[10.5px] font-semibold size-9"
+              style={{ backgroundColor: `hsl(${(b.name.charCodeAt(0) * 47 + b.name.charCodeAt(1) * 7) % 360} 70% 55% / 0.16)` }}>
+              {initials(b)}
             </span>
             <span className="min-w-0 flex-1"><span className="block font-medium">{b.name}</span>
               <span className="block text-[11.5px] text-fg-muted">

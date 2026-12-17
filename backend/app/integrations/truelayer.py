@@ -171,6 +171,7 @@ class TrueLayerClient:
         self._fingerprint = ""
         self._access = ""
         self._product = ""
+        self._bank = ""
 
     def _rows(self, path: str) -> list[dict[str, Any]]:
         response = _request(
@@ -229,6 +230,7 @@ class TrueLayerClient:
             paths[key] = f"{product}/{uid}"
             label = str(row.get("display_name") or config["name"])[:100]
             accounts.append(DiscoveredAccount(key, f"{label} - {key[:6]}", category_uid=product))
+        self._bank = config["bank"]
         self._paths, self._product, self._fingerprint = paths, product, _hash(token)
         return accounts
 
@@ -243,13 +245,20 @@ class TrueLayerClient:
         rows = self._rows(self._path(token, external_uid) + "/balance")
         if len(rows) != 1:
             raise ValidatorUnavailable("Missing bank balance")
-        self.balance_dates[external_uid] = _timestamp(rows[0], "update_timestamp")
+        self.balance_dates[external_uid] = (
+            _timestamp(rows[0], "update_timestamp")
+            if rows[0].get("update_timestamp") is not None
+            else None
+        )
         return _money(rows[0], "current", self._product == "cards")
 
     def feed_items(
         self, token: str, external_uid: str, category_uid: str, since: str
     ) -> list[FeedItem]:
         path = self._path(token, external_uid)
+        # The ledger already scopes references by internal account and source.
+        # Bank account IDs can change on renewal, even for the same ledger.
+        route = (self._bank, self._product)
         card = self._product == "cards"
         first = date.fromisoformat(since[:10]) - timedelta(days=3)
         today = datetime.now(UTC).date()
@@ -267,11 +276,11 @@ class TrueLayerClient:
                 )
                 ref = row.get("normalised_provider_transaction_id")
                 if isinstance(ref, str) and ref:
-                    key = _hash(external_uid, ref)
+                    key = _hash(route, ref)
                 elif card and row.get("description"):
                     # Cards have request-specific IDs. Count identical purchases
                     # within a complete day so an overlapping read is repeatable.
-                    signature = _hash(external_uid, row["timestamp"], amount, row["description"])
+                    signature = _hash(route, row["timestamp"], amount, row["description"])
                     occurrences[signature] += 1
                     key = _hash(signature, occurrences[signature])
                 else:
