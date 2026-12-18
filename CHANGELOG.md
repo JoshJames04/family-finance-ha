@@ -11,6 +11,36 @@ release pipeline (multi-arch GHCR image + GitHub release).
 
 ## [Unreleased]
 
+## [1.7.0]
+
+### Added
+
+- Preview recurring income, spending, employer salary changes and scheduled
+  contributions in Scenarios without changing payroll or transfers (#576).
+- Schedule a transfer into a personal bills space from Upcoming (#645).
+- Move one overtime entry or a Monday–Sunday sheet to the next pay month
+  and undo the change from Overtime (#695). Original work dates, pay rates
+  and approvals stay intact. Approved changes update the affected forecasts.
+- The bank picker recommends direct Starling, verified Open Banking products
+  or a statement import depending on availability. Search Halifax for Lloyds.
+  Monzo uses Open Banking because its developer API excludes public apps.
+- Salary scenarios reuse payroll history and tax rules within each preview.
+  Saving still checks the full two years and leaves actual payroll unchanged.
+- **UK Open Banking preview (#563).** We checked TrueLayer's published
+  permissions and used simulated bank responses. We haven't tested the new
+  connector with live accounts at each bank. We can't do that without access
+  to those accounts, so we need customers of each bank to verify their setup.
+  Please check sign-in, compare the booked balance and recent transactions
+  with your bank, then sync again and check for duplicates. If something fails,
+  report the bank, product, app version and step. Keep credentials, consent
+  links and financial details private.
+
+### Changed
+
+- Build the frontend with TypeScript 7 and a separate locked API generator
+  (#555). Use Node 26 to build add-on assets and refresh the Inter font,
+  icons, Vite, Playwright, browser test tools and type definitions (#696).
+
 ## [1.6.1] - 2026-12-12
 
 ### Fixed

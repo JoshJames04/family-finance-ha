@@ -28,6 +28,7 @@ from app.persistence.models import (
     Account,
     BankAccountMapping,
     BankConnection,
+    BankProvider,
     ConnStatus,
     MappingStatus,
     SyncCursor,
@@ -93,7 +94,8 @@ def defer_unavailable_spaces(session: Session, conn: BankConnection,
             BankAccountMapping.external_uid.in_(parents),
             BankAccountMapping.account_id.is_not(None))):
         assert mapping.account_id is not None
-        cursor = syncdom.cursor_for(session, mapping.account_id, TransactionSource.starling)
+        cursor = syncdom.cursor_for(
+            session, mapping.account_id, TransactionSource(conn.provider.value))
         cursor.status = SyncStatus.failed
         cursor.error = "Spaces unavailable — check Spaces read permission"
         cursor.retry_at = max(cursor.retry_at, retry_at) if cursor.retry_at else retry_at
@@ -132,6 +134,8 @@ def discover(session: Session, conn: BankConnection,
             session.add(m)
             rows.append(m)
         else:
+            if m.status == MappingStatus.closed:
+                recheck_mapping(session, conn, m)
             old_label = m.external_label
             m.external_label = d.label          # rename propagates
             m.external_kind = d.kind
@@ -162,11 +166,45 @@ def discover(session: Session, conn: BankConnection,
     return rows
 
 
+def _conflicts(session: Session, connection: BankConnection,
+               mapping: BankAccountMapping, account_id: int) -> bool:
+    other = select(BankAccountMapping.id).join(BankConnection).where(
+        BankAccountMapping.id != mapping.id,
+        BankAccountMapping.household_id == mapping.household_id,
+        BankAccountMapping.status == MappingStatus.linked,
+        BankConnection.status.in_([ConnStatus.connected, ConnStatus.degraded]),
+    )
+    if connection.provider != BankProvider.starling:
+        conflict = other.where(
+            (BankAccountMapping.account_id == account_id)
+            | ((BankConnection.provider == connection.provider)
+               & (BankAccountMapping.external_uid == mapping.external_uid)))
+    else:
+        conflict = other.where(BankAccountMapping.account_id == account_id,
+                               BankConnection.provider != BankProvider.starling)
+    return session.scalar(conflict.limit(1)) is not None
+
+
+def recheck_mapping(session: Session, conn: BankConnection,
+                    mapping: BankAccountMapping) -> None:
+    """A replacement feed may now own the account. Require a fresh choice."""
+    if mapping.account_id is not None and _conflicts(session, conn, mapping, mapping.account_id):
+        mapping.account_id = None
+        mapping.status = MappingStatus.proposed
+
+
 def link(session: Session, mapping: BankAccountMapping,
          account: Account) -> None:
     """User confirms a mapping to an existing internal account."""
     if account.household_id != mapping.household_id:
         raise DiscoveryError("account belongs to another household")
+    connection = session.get(BankConnection, mapping.connection_id)
+    if connection and mapping.id is not None:
+        if connection.provider != BankProvider.starling and (
+                mapping.status == MappingStatus.closed or connection.status == ConnStatus.revoked):
+            raise DiscoveryError("Renew bank consent and discover accounts first")
+        if _conflicts(session, connection, mapping, account.id):
+            raise DiscoveryError("Already linked to an active bank feed. Disconnect it first.")
     mapping.account_id = account.id
     mapping.status = MappingStatus.linked
     session.flush()
@@ -221,11 +259,15 @@ def sync_balances(session: Session, conn: BankConnection,
         balances.append((m, balance, previous_balance))
     for m, balance, previous_balance in balances:
         m.balance_pence = balance
-        m.balance_at = datetime.now()
+        m.balance_at = (
+            getattr(client, "balance_dates", {}).get(m.external_uid)
+            if conn.provider != BankProvider.starling else datetime.now()
+        )
         banking_events.balance_changed(session, m, previous_balance)
         # Changing stock can include activity not captured by the completed feed.
         # Equality reduces that timing risk; it is not proof of provider atomicity.
-        if (reconcile_opening and m.account_id is not None
+        if (reconcile_opening and conn.provider == BankProvider.starling
+                and m.account_id is not None
                 and previous_balance is not None and previous_balance == balance):
             _reconcile_opening(session, m.account_id, m.balance_pence)
     session.flush()
@@ -241,12 +283,16 @@ def reconcile_synced_balances(session: Session, conn: BankConnection,
     Ordinary incremental sync needs no extra balance request or opening rewrite.
     A discovery-time Spaces cache is too old to repair newly ingested history.
     """
+    # AIS snapshots lack a guaranteed common cutoff with the booked feed.
+    # Never derive an opening ledger amount from two reads of a stale snapshot.
+    if conn.provider != BankProvider.starling:
+        return 0
     repair_ids = set(session.scalars(select(Account.id).join(
         Transaction, Transaction.account_id == Account.id).join(
         SyncCursor, SyncCursor.account_id == Account.id).where(
             Account.id.in_(account_ids), Transaction.date < Account.opening_date,
             Transaction.status != TransactionStatus.void,
-            SyncCursor.source == TransactionSource.starling,
+            SyncCursor.source == TransactionSource(conn.provider.value),
             SyncCursor.status == SyncStatus.completed).distinct()))
     if not repair_ids:
         return 0

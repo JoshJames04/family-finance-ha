@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import calendar
 import json
+from collections.abc import Callable
 from datetime import date, timedelta
 
 from sqlalchemy import delete, select, update
@@ -278,7 +279,8 @@ def rematerialize_payroll_run(
     return 1
 
 
-def _employment_net_estimate(session: Session, employment: Employment, pay: date) -> int | None:
+def _employment_net_estimate(session: Session, employment: Employment, pay: date,
+                             annual_rate: Callable[[int], int] = int) -> int | None:
     """Standalone regular-pay estimate using the configuration at payday.
 
     Runs own their actual dates; their overtime, bonuses, adjustments and
@@ -296,7 +298,7 @@ def _employment_net_estimate(session: Session, employment: Employment, pay: date
             return None  # Annual salary has no supported nightly projection basis.
         periods = 52 if rule.kind.value == "weekly" else 12
         if periods == 52:
-            gross = dom.salary_at(session, employment.id, pay) // 52
+            gross = annual_rate(dom.salary_at(session, employment.id, pay)) // 52
         else:
             label = pay.replace(day=1)
             # Match the configured nominal month even when its cash date
@@ -319,7 +321,7 @@ def _employment_net_estimate(session: Session, employment: Employment, pay: date
                 first, last = window.start, window.cutoff
             first = max(first, employment.start_date or first)
             last = min(last, employment.end_date or last)
-            gross = dom.gross_for_period(session, employment.id, first, last)
+            gross = dom.gross_for_period(session, employment.id, first, last, annual_rate)
         pension = payrun.pension_pence_for(employment, gross)
         if employment.deduction_mode == "gross_only":
             return gross - pension

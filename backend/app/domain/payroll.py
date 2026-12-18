@@ -12,6 +12,7 @@ revision boundary and sums ``annual_pence * days / 365`` per segment
 from __future__ import annotations
 
 import calendar
+from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -214,6 +215,7 @@ def gross_for_period(
     employment_id: int,
     start: date,
     end: date,
+    annual_rate: Callable[[int], int] = int,
 ) -> int:
     """Gross pay for [start, end] inclusive (pence).
 
@@ -250,14 +252,15 @@ def gross_for_period(
         rev = _effective(session, SalaryRevision, employment_id, seg_start)
         if rev is None:
             continue  # before first-ever revision: not yet employed
+        annual = annual_rate(rev.annual_salary_pence)
         days = (seg_end - seg_start).days
         if not monthly:
-            total += int(rev.annual_salary_pence) * days // DAYS_PER_YEAR
+            total += annual * days // DAYS_PER_YEAR
         else:
             cursor = seg_start
             while cursor < seg_end:
                 length = calendar.monthrange(cursor.year, cursor.month)[1]
                 stop = min(seg_end, cursor.replace(day=length) + timedelta(days=1))
-                total += Fraction(int(rev.annual_salary_pence) * (stop - cursor).days, 12 * length)
+                total += Fraction(annual * (stop - cursor).days, 12 * length)
                 cursor = stop
     return int(total + Fraction(1, 2)) if monthly else int(total)

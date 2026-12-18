@@ -1298,6 +1298,23 @@ export interface paths {
         patch: operations["patch_delivery_api_v1_employments__emp_id__deliveries__entry_id__patch"];
         trace?: never;
     };
+    "/api/v1/employments/{emp_id}/overtime-pay-month": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move Overtime */
+        post: operations["move_overtime_api_v1_employments__emp_id__overtime_pay_month_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/employments/{emp_id}/overtime-entries": {
         parameters: {
             query?: never;
@@ -2808,6 +2825,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scenarios/{scenario_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview */
+        post: operations["preview_api_v1_scenarios__scenario_id__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenarios/{scenario_id}/ops/{op_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit Op */
+        put: operations["edit_op_api_v1_scenarios__scenario_id__ops__op_id__put"];
+        post?: never;
+        /** Delete Op */
+        delete: operations["delete_op_api_v1_scenarios__scenario_id__ops__op_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scenarios": {
         parameters: {
             query?: never;
@@ -2856,23 +2908,6 @@ export interface paths {
         /** Add Op */
         post: operations["add_op_api_v1_scenarios__scenario_id__ops_post"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/scenarios/{scenario_id}/ops/{op_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Op */
-        delete: operations["delete_op_api_v1_scenarios__scenario_id__ops__op_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3532,6 +3567,74 @@ export interface paths {
         post?: never;
         /** Purge */
         delete: operations["purge_api_v1_credentials__entry_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/banking/uk/banks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Directory */
+        get: operations["directory_api_v1_banking_uk_banks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/banking/uk/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Setup */
+        post: operations["setup_api_v1_banking_uk_setup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/banking/uk/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start */
+        post: operations["start_api_v1_banking_uk_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/banking/uk/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish */
+        post: operations["finish_api_v1_banking_uk_finish_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4311,6 +4414,8 @@ export interface components {
             id: number;
             /** Provider */
             provider: string;
+            /** Bank Route */
+            bank_route?: string | null;
             /** Label */
             label: string | null;
             /** Status */
@@ -5157,6 +5262,21 @@ export interface components {
             /** Next Due At */
             next_due_at: string | null;
         };
+        /** ConsentLink */
+        ConsentLink: {
+            /** Url */
+            url: string;
+        };
+        /** ConsentReturn */
+        ConsentReturn: {
+            /**
+             * Redirect
+             * Format: password
+             */
+            redirect: string;
+            /** State */
+            state: string;
+        };
         /** ContributionMatchIn */
         ContributionMatchIn: {
             /** Transaction Id */
@@ -5437,6 +5557,17 @@ export interface components {
              * @default 3
              */
             min_occurrences: number;
+        };
+        /** Directory */
+        Directory: {
+            /** Configured */
+            configured: boolean;
+            /** Verified */
+            verified: boolean;
+            /** Institutions */
+            institutions: components["schemas"]["Institution"][];
+            /** Statement Only */
+            statement_only?: components["schemas"]["Institution"][];
         };
         /** DispatchOut */
         DispatchOut: {
@@ -6033,6 +6164,20 @@ export interface components {
          * @enum {string}
          */
         Frequency: "weekly" | "fortnightly" | "monthly" | "quarterly" | "annually";
+        /** Funding */
+        Funding: {
+            /** Until */
+            until?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "funding";
+            /** Rule Id */
+            rule_id: number;
+            /** Pence */
+            pence: number;
+        };
         /** GiftIn */
         GiftIn: {
             /** Recipient */
@@ -6198,6 +6343,15 @@ export interface components {
             kind: "income_pct";
             /** Bps */
             bps: number;
+        };
+        /** Institution */
+        Institution: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Products */
+            products: string[];
         };
         /** IntegrationEventOut */
         IntegrationEventOut: {
@@ -6683,6 +6837,20 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
+        /** OvertimeMoveIn */
+        OvertimeMoveIn: {
+            /** Entries */
+            entries: components["schemas"]["OvertimeWeekEntryIn"][];
+            /** Week Start */
+            week_start?: string | null;
+            /**
+             * Undo
+             * @default false
+             */
+            undo: boolean;
+            /** Payday Rule */
+            payday_rule: string;
+        };
         /** OvertimeOut */
         OvertimeOut: {
             /** Id */
@@ -6708,6 +6876,12 @@ export interface components {
             notes: string | null;
             /** Revision */
             revision: string;
+            /** Deferred To */
+            deferred_to?: string | null;
+            /** Normal Month */
+            normal_month?: string | null;
+            /** Next Month */
+            next_month?: string | null;
         };
         /** OvertimePatch */
         OvertimePatch: {
@@ -7311,6 +7485,19 @@ export interface components {
             /** Warnings */
             warnings: string[];
         };
+        /** Preview */
+        Preview: {
+            /** Dates */
+            dates: string[];
+            /** Total Pence */
+            total_pence: number;
+            /** Count */
+            count: number;
+            /** First Before */
+            first_before?: number | null;
+            /** First After */
+            first_after?: number | null;
+        };
         /** PriceChangeEventOut */
         PriceChangeEventOut: {
             /** Id */
@@ -7519,6 +7706,30 @@ export interface components {
             /** Balance After Pence */
             balance_after_pence?: number | null;
         };
+        /** Repeat */
+        Repeat: {
+            /** Until */
+            until?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "repeat";
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "weeks" | "months";
+            /** Interval */
+            interval: number;
+            /** Count */
+            count?: number | null;
+            /**
+             * Month End
+             * @default false
+             */
+            month_end: boolean;
+        };
         /**
          * ReportDrillOut
          * @description Endpoint + params that reproduce a figure's record set.
@@ -7635,6 +7846,25 @@ export interface components {
             carries: {
                 [key: string]: unknown;
             }[];
+        };
+        /** Salary */
+        Salary: {
+            /** Until */
+            until?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "salary";
+            /** Employer Id */
+            employer_id: number;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "percent" | "delta" | "replace";
+            /** Value */
+            value: number;
         };
         /** SalaryAtOut */
         SalaryAtOut: {
@@ -7768,6 +7998,8 @@ export interface components {
         };
         /** ScenarioOpIn */
         ScenarioOpIn: {
+            /** Options */
+            options?: (components["schemas"]["Repeat"] | components["schemas"]["Salary"] | components["schemas"]["Funding"]) | null;
             /** Kind */
             kind: string;
             /** Expected Movement Id */
@@ -7785,6 +8017,8 @@ export interface components {
         };
         /** ScenarioOpOut */
         ScenarioOpOut: {
+            /** Options */
+            options?: (components["schemas"]["Repeat"] | components["schemas"]["Salary"] | components["schemas"]["Funding"]) | null;
             /** Id */
             id: number;
             /** Scenario Id */
@@ -7869,6 +8103,28 @@ export interface components {
             notes: string | null;
             /** Event Date */
             event_date?: string | null;
+        };
+        /** Selection */
+        Selection: {
+            /** Bank */
+            bank: string;
+            /**
+             * Product
+             * @enum {string}
+             */
+            product: "accounts" | "cards";
+            /** Connection Id */
+            connection_id?: number | null;
+        };
+        /** Setup */
+        Setup: {
+            /** Client Id */
+            client_id: string;
+            /**
+             * Client Secret
+             * Format: password
+             */
+            client_secret: string;
         };
         /** SharedContributionCycle */
         SharedContributionCycle: {
@@ -8338,7 +8594,7 @@ export interface components {
          * TransactionSource
          * @enum {string}
          */
-        TransactionSource: "manual" | "starling" | "excel_import" | "file_import" | "system" | "manual_verification";
+        TransactionSource: "manual" | "starling" | "enable_banking" | "truelayer" | "excel_import" | "file_import" | "system" | "manual_verification";
         /** TransactionSplitIn */
         TransactionSplitIn: {
             /** Category Id */
@@ -12057,6 +12313,45 @@ export interface operations {
             };
         };
     };
+    move_overtime_api_v1_employments__emp_id__overtime_pay_month_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
+                "x-actor-id"?: string | null;
+            };
+            path: {
+                emp_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OvertimeMoveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OvertimeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_overtime_api_v1_employments__emp_id__overtime_entries_get: {
         parameters: {
             query?: {
@@ -15632,6 +15927,120 @@ export interface operations {
             };
         };
     };
+    preview_api_v1_scenarios__scenario_id__preview_post: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: {
+                "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
+            };
+            path: {
+                scenario_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScenarioOpIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_op_api_v1_scenarios__scenario_id__ops__op_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-actor-id"?: string | null;
+                "x-profile-id"?: number | null;
+            };
+            path: {
+                scenario_id: number;
+                op_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScenarioOpIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioOpOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_op_api_v1_scenarios__scenario_id__ops__op_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-actor-id"?: string | null;
+                "x-profile-id"?: number | null;
+            };
+            path: {
+                scenario_id: number;
+                op_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_scenarios_api_v1_scenarios_get: {
         parameters: {
             query?: never;
@@ -15705,6 +16114,7 @@ export interface operations {
             header?: {
                 "x-household-id"?: number | null;
                 "x-actor-id"?: string | null;
+                "x-profile-id"?: number | null;
             };
             path: {
                 scenario_id: number;
@@ -15736,6 +16146,7 @@ export interface operations {
             query?: never;
             header?: {
                 "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
             };
             path: {
                 scenario_id: number;
@@ -15770,6 +16181,7 @@ export interface operations {
             header?: {
                 "x-household-id"?: number | null;
                 "x-actor-id"?: string | null;
+                "x-profile-id"?: number | null;
             };
             path: {
                 scenario_id: number;
@@ -15790,39 +16202,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ScenarioOpOut"];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_op_api_v1_scenarios__scenario_id__ops__op_id__delete: {
-        parameters: {
-            query?: never;
-            header?: {
-                "x-household-id"?: number | null;
-                "x-actor-id"?: string | null;
-            };
-            path: {
-                scenario_id: number;
-                op_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -17343,6 +17722,146 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    directory_api_v1_banking_uk_banks_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Directory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setup_api_v1_banking_uk_setup_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-actor-id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Setup"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Directory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_api_v1_banking_uk_start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Selection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentLink"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_api_v1_banking_uk_finish_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
+                "x-actor-id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentReturn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankConnectionOut"];
+                };
             };
             /** @description Validation Error */
             422: {

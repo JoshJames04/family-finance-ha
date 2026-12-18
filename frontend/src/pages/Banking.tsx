@@ -1,4 +1,4 @@
-/** Banking: the Starling connect → discover → map → sync journey
+/** Banking: the bank connect → discover → map → sync journey
  * (issues #269–#271). Tokens are write-only — validated then vaulted;
  * never rendered back. Discovered provider accounts link to internal
  * accounts, get created, or are ignored; sync runs report per-account
@@ -10,6 +10,7 @@ import {
   Building2, Check, Eye, EyeOff, History, Landmark, Link2,
   RefreshCw, RotateCcwKey, ShieldCheck, Trash2, X,
 } from "lucide-react";
+import { BankPicker } from "./BankPicker";
 import { api } from "../api/client";
 import { useApi } from "../api/useApi";
 import { useAccounts, useReady } from "../api/hooks";
@@ -48,6 +49,7 @@ export function Banking() {
   const mappings = useApi(() => api.get("/api/v1/banking/mappings"), ready, [rev]);
   const accounts = useAccounts(rev);
   const [connecting, setConnecting] = useState(false);
+  const [direct, setDirect] = useState("");
   const [rotating, setRotating] = useState<Connection | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const refresh = () => setRev((r) => r + 1);
@@ -110,7 +112,8 @@ export function Banking() {
   const disconnect = (c: Connection) => {
     setBusyId(c.id);
     act(api.post("/api/v1/banking/connections/{cid}/disconnect", { path: { cid: c.id } }),
-      `${c.provider} disconnected`);
+      c.provider !== "starling"
+        ? "Disconnected locally. Revoke access at your bank too." : "Starling disconnected");
   };
   const linkMapping = (m: Mapping, accountId: number | null,
                        create: boolean | "joint") =>
@@ -153,14 +156,12 @@ export function Banking() {
         state={connections}
         empty="Connect your bank"
         emptyDescription={
-          <>Link Starling and your transactions, balances and bills sync
-          automatically — no more manual entry. Your token is validated
-          then stored encrypted in the vault; it's never shown again.</>
+          <>Choose your bank for read-only sync, or import transactions from a statement.</>
         }
         emptyIcon={Building2}
         emptyAction={
           <Button variant="primary" onClick={() => setConnecting(true)}>
-            <Landmark /> Connect Starling
+            <Landmark /> Choose a bank
           </Button>
         }
         loading={<Skeleton className="h-56 w-full rounded-xl" />}
@@ -172,7 +173,7 @@ export function Banking() {
               {conns.map((c) => (
                 <Panel key={c.id} className="flex flex-col gap-3">
                   <div className="flex items-start gap-3">
-                    <IconTile icon={Building2} label={c.provider} />
+                    <IconTile icon={Building2} label={c.label ?? c.provider} />
                     <div className="min-w-0 flex-1">
                       <p className="text-[14.5px] font-semibold capitalize">{c.label ?? c.provider}</p>
                       <p className="text-[12px] text-fg-subtle">
@@ -183,6 +184,12 @@ export function Banking() {
                       {STATUS_COPY[c.status] ?? c.status}
                     </Badge>
                   </div>
+                  {c.provider !== "starling" && (
+                    <p className="text-[12px] text-fg-muted">
+                      Booked balances can lag payments. New accounts start at zero.
+                      Verify the opening balance in Accounts after the first sync.
+                    </p>
+                  )}
                   {c.scopes && (
                     <div className="flex flex-wrap gap-1">
                       {c.scopes.split(/[ ,]+/).filter(Boolean).slice(0, 8).map((s) => (
@@ -215,7 +222,8 @@ export function Banking() {
                     </Button>
                     <span className="ml-auto flex gap-1">
                       <Button size="sm" variant="ghost" onClick={() => setRotating(c)}
-                        aria-label={`Rotate ${c.provider} token`} title="Replace token">
+                        aria-label={c.provider === "truelayer" ? `Renew ${c.label} access` : `Rotate ${c.provider} token`}
+                        title={c.provider === "truelayer" ? "Renew access" : "Replace token"}>
                         <RotateCcwKey />
                       </Button>
                       <Button size="sm" variant="ghost" disabled={busyId === c.id}
@@ -254,6 +262,7 @@ export function Banking() {
               >
                 <ul className="divide-y divide-border">
                   {linked.map((m) => {
+                    const booked = conns.some(c => c.id === m.connection_id && c.provider !== "starling");
                     const acct = m.account_id != null ? acctById.get(m.account_id) : undefined;
                     return (
                       <li key={m.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
@@ -268,7 +277,8 @@ export function Banking() {
                           <div className="text-right">
                             <Money pence={m.balance_pence} className="text-[13.5px] font-semibold" />
                             <p className="text-[11.5px] text-fg-subtle">
-                              {m.balance_at ? formatRelativeDays(m.balance_at.slice(0, 10)) : ""}
+                              {booked ? "Booked " + (m.balance_at?.slice(0, 10) ?? "(date unavailable)")
+                                : m.balance_at ? formatRelativeDays(m.balance_at.slice(0, 10)) : ""}
                             </p>
                           </div>
                         )}
@@ -316,30 +326,30 @@ export function Banking() {
         )}
       </DataView>
 
-      <TokenDialog
-        open={connecting}
-        title="Connect Starling"
-        description="Paste a personal access token from the Starling developer dashboard. It's validated against the bank, then stored encrypted — never shown again."
+      {(connecting || rotating?.provider === "truelayer") && (
+        <BankPicker renewal={rotating} onClose={() => { setConnecting(false); setRotating(null); }}
+          onDirect={provider => { setConnecting(false); setDirect(provider); }}
+          onConnected={c => {
+            setConnecting(false); setRotating(null); refresh(); discover(c);
+          }} />
+      )}
+      {direct && <TokenDialog
+        open provider={direct}
+        title={direct === "starling" ? "Connect Starling" : "Enable Banking session"}
+        description="Paste your read-only personal access token from Starling. It will be validated before it is stored."
         submitLabel="Connect"
-        onClose={() => setConnecting(false)}
-        onSubmit={(token, label) =>
-          api.post("/api/v1/banking/connections", {
-            body: { provider: "starling", token, label: label || null },
-          }).then((c) => {
-            toast.success("Starling connected — discovering accounts…");
-            setConnecting(false);
-            refresh();
-            // Auto-discover on the connection just created.
-            setTimeout(() => {
-              void api.post("/api/v1/banking/connections/{cid}/discover",
-                { path: { cid: c.id } })
-                .then(refresh).catch(() => {});
-            }, 400);
-          })
-        }
-      />
+        onClose={() => setDirect("")}
+        onSubmit={async (token, label, provider) => {
+          const c = await api.post("/api/v1/banking/connections", {
+            body: { provider, token, label: label || null },
+          });
+          setDirect(""); refresh(); discover(c);
+        }}
+      />}
       <TokenDialog
-        open={rotating !== null}
+        key={rotating?.id ?? "rotate"}
+        provider={rotating?.provider}
+        open={rotating !== null && rotating.provider !== "truelayer"}
         title={`Rotate ${rotating?.provider ?? ""} token`}
         description="Paste the replacement token — it's validated before the old one is released."
         submitLabel="Rotate token"
@@ -449,37 +459,71 @@ function SyncHistory({ accountId, label, rev }: {
 
 /** Token entry — masked field, validated server-side before the vault
  * stores it. Never echo back. */
-function TokenDialog({ open, title, description, submitLabel, onClose, onSubmit }: {
+function TokenDialog({ open, title, description, submitLabel, onClose, onSubmit, provider }: {
+  provider?: string;
   open: boolean;
   title: string;
   description: string;
   submitLabel: string;
   onClose: () => void;
-  onSubmit: (token: string, label: string) => Promise<void>;
+  onSubmit: (token: string, label: string, provider: string) => Promise<void>;
 }) {
+  const bank = provider ?? "starling";
+  const ais = bank === "enable_banking";
+  const [application, setApplication] = useState("");
+  const [sessionId, setSessionId] = useState("");
+  const [keyFile, setKeyFile] = useState<File | null>(null);
   const [token, setToken] = useState("");
   const [label, setLabel] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
-  const submit = (e: React.FormEvent) => {
+  const ready = ais ? application.trim() && sessionId.trim() && keyFile : token.trim();
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token.trim()) return;
+    if (!ready || busy) return;
     setBusy(true);
-    onSubmit(token.trim(), label.trim())
-      .catch((err: Error) => toast.error(err.message))
-      .finally(() => { setBusy(false); setToken(""); });
+    try {
+      if (ais && (!keyFile || keyFile.size > 8192)) {
+        toast.error("Choose a PEM key up to 8 KB");
+        return;
+      }
+      const credential = ais ? JSON.stringify({
+        application: application.trim(), session: sessionId.trim(), key: await keyFile!.text(),
+      }) : token.trim();
+      await onSubmit(credential, label.trim(), bank);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not connect. Check bank access.");
+    } finally {
+      setBusy(false);
+      setToken("");
+    }
   };
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}
-      title={title} description={description}
+      title={title} description={ais
+        ? "Use a dedicated read-only application and a pre-authorised UK session. Renew access with your bank, then replace these credentials. Disconnect also requires revoking consent at the bank."
+        : description}
       footer={<>
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" type="submit" form="ff-token" disabled={!token.trim() || busy}>
+        <Button variant="primary" type="submit" form="ff-token" disabled={!ready || busy}>
           {busy ? "Validating…" : submitLabel}
         </Button>
       </>}>
       <form id="ff-token" onSubmit={submit} className="grid gap-4">
-        <Field label="Personal access token"
+        {ais ? <>
+          <Field label="Application ID" hint="Enable Banking account information (AIS) only.">
+            {(id) => <Input id={id} required autoComplete="off" value={application}
+              onChange={(e) => setApplication(e.target.value)} />}
+          </Field>
+          <Field label="Authorised session ID">
+            {(id) => <Input id={id} required type="password" autoComplete="off" value={sessionId}
+              onChange={(e) => setSessionId(e.target.value)} />}
+          </Field>
+          <Field label="Application RSA key" hint="Unencrypted PEM file for this application only.">
+            {(id) => <Input id={id} aria-required="true" type="file" accept=".pem,.key"
+              onChange={(e) => setKeyFile(e.target.files?.[0] ?? null)} />}
+          </Field>
+        </> : <Field label="Personal access token"
           hint="From Starling → Settings → Personal Access Token. Needs account + transaction read scopes.">
           {(id) => (
             <div className="relative">
@@ -494,9 +538,9 @@ function TokenDialog({ open, title, description, submitLabel, onClose, onSubmit 
               </button>
             </div>
           )}
-        </Field>
+        </Field>}
         <Field label="Label" hint="Optional — e.g. 'Joint account'.">
-          {(id) => <Input id={id} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Starling" />}
+          {(id) => <Input id={id} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={ais ? "Enable Banking" : "Starling"} />}
         </Field>
         <p className="flex items-start gap-2 rounded-lg bg-surface-2 px-3 py-2 text-[12px] text-fg-muted">
           <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-positive" />

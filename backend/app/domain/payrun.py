@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import calendar
 import json
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.domain import outbox, pay_calendar, paydays, payroll_totals, tax
 from app.domain import overtime as ot
@@ -35,6 +36,7 @@ from app.persistence.models import (
     PayrollOverride,
     PayrollRun,
     PayrollRunStatus,
+    TaxRuleSet,
 )
 
 EARNING = {
@@ -66,12 +68,18 @@ def _component(run: PayrollRun, kind: PayrollComponentKind, label: str, pence: i
     run.components.append(PayrollComponent(kind=kind, label=label, forecast_pence=pence))
 
 
-def unpaid_leave_for_days(session: Session, employment: Employment, days: Decimal, on: date) -> int:
+def unpaid_leave_for_days(
+    session: Session,
+    employment: Employment,
+    days: Decimal,
+    on: date,
+    annual_rate: Callable[[int], int] = int,
+) -> int:
     """One unpaid day = the daily rate derived from salary and
     contracted-hours proration (annual / (52 × days-per-week))."""
     if days <= 0:
         raise PayrollError("unpaid leave days must be positive")
-    annual = dom.salary_at(session, employment.id, on)
+    annual = annual_rate(dom.salary_at(session, employment.id, on))
     daily = Decimal(annual) / (Decimal(52) * Decimal(str(employment.work_days_per_week)))
     return int((daily * days).quantize(Decimal("1")))
 
@@ -152,6 +160,35 @@ def effective_pay_date(employment: Employment, run: PayrollRun) -> date:
 
 def flag_outdated_forecasts(session: Session, employment: Employment) -> None:
     """Upgrades invalidate estimates, never rewrite confirmed history or amounts."""
+    for run in outdated_forecasts(session, employment):
+        run.forecast_stale = True
+
+
+def forecast_rules(
+    session: Session,
+    employment: Employment,
+    year: str,
+    *,
+    allow_stale: bool,
+) -> TaxRuleSet:
+    try:
+        return tax.rule_set(session, year, employment.jurisdiction)
+    except TaxError:
+        if not allow_stale:
+            raise
+        fallback = tax.latest_rule_set(session, employment.jurisdiction, not_after=year)
+        if fallback is None or fallback.tax_year > year:
+            raise
+        return fallback
+
+
+def outdated_forecasts(
+    session: Session,
+    employment: Employment,
+    *,
+    lookup: Callable[[str], TaxRuleSet] | None = None,
+) -> Iterator[PayrollRun]:
+    """Inspect calculation versions without writing flags during scenario previews."""
     for run in session.scalars(
         select(PayrollRun).where(
             PayrollRun.employment_id == employment.id,
@@ -166,51 +203,57 @@ def flag_outdated_forecasts(session: Session, employment: Employment) -> None:
             snapshot.get("algorithm") != tax.CALCULATION_VERSION
             or sum(c.forecast_pence for c in run.components if c.kind in EARNING) != run.gross_pence
         ):
-            run.forecast_stale = True
+            yield run
             continue
-        if (
-            snapshot.get("overtime_breakdown_version") != OVERTIME_BREAKDOWN_VERSION
-            and (
-                any(c.kind is PayrollComponentKind.overtime for c in run.components)
-                or ot.approved_entries(session, employment.id, run.period_start, run.period_end)
-            )
+        if snapshot.get("overtime_breakdown_version") != OVERTIME_BREAKDOWN_VERSION and (
+            any(c.kind is PayrollComponentKind.overtime for c in run.components)
+            or ot.approved_entries(session, employment.id, run.period_start, run.period_end)
         ):
-            run.forecast_stale = True
+            yield run
             continue
         if employment.deduction_mode == "gross_only":
             continue
         try:
-            rules = tax.rule_set(
-                session,
-                tax.tax_year_for(effective_pay_date(employment, run)),
-                employment.jurisdiction,
+            year = tax.tax_year_for(effective_pay_date(employment, run))
+            rules = (
+                lookup(year)
+                if lookup
+                else forecast_rules(session, employment, year, allow_stale=True)
             )
         except TaxError:
-            fallback = tax.latest_rule_set(
-                session,
-                employment.jurisdiction,
-                not_after=tax.tax_year_for(effective_pay_date(employment, run)),
-            )
-            if fallback is None:
-                continue
-            rules = fallback
+            continue
         if run.rule_set_year != rules.tax_year or run.rule_set_version != rules.version:
-            run.forecast_stale = True
+            yield run
 
 
-def prior_ytd(session: Session, employment: Employment, payday: date) -> tuple[int, int]:
-    flag_outdated_forecasts(session, employment)
-    anchor = date(int(tax.tax_year_for(payday)[:4]), 4, 6)
-    rows = list(
-        session.scalars(
-            select(PayrollRun)
-            .where(
-                PayrollRun.employment_id == employment.id,
-                PayrollRun.status != PayrollRunStatus.corrected,
-            )
-            .order_by(PayrollRun.pay_date, PayrollRun.id)
+def payroll_history(
+    session: Session, employment: Employment, *, with_components: bool = False
+) -> list[PayrollRun]:
+    query = (
+        select(PayrollRun)
+        .where(
+            PayrollRun.employment_id == employment.id,
+            PayrollRun.status != PayrollRunStatus.corrected,
         )
+        .order_by(PayrollRun.pay_date, PayrollRun.id)
     )
+    if with_components:
+        query = query.options(selectinload(PayrollRun.components))
+    return list(session.scalars(query))
+
+
+def prior_ytd(
+    session: Session,
+    employment: Employment,
+    payday: date,
+    *,
+    preview_outdated: frozenset[int] | None = None,
+    history: list[PayrollRun] | None = None,
+) -> tuple[int, int]:
+    if preview_outdated is None:
+        flag_outdated_forecasts(session, employment)
+    anchor = date(int(tax.tax_year_for(payday)[:4]), 4, 6)
+    rows = history if history is not None else payroll_history(session, employment)
     target_year = tax.tax_year_for(payday)
     later_anchor = max(
         (
@@ -287,7 +330,7 @@ def prior_ytd(session: Session, employment: Employment, payday: date) -> tuple[i
                 if c.kind is PayrollComponentKind.tax and c.actual_pence is not None
             )
         else:
-            if prior.forecast_stale:
+            if prior.forecast_stale or (preview_outdated and prior.id in preview_outdated):
                 raise PayrollError("prior forecast is stale; review and rebuild it first")
             snapshot = json.loads(prior.calculation_inputs or "{}")
             if "taxable_pence" not in snapshot:
@@ -362,6 +405,16 @@ def _require_ytd_coverage(
         )
 
 
+@dataclass(frozen=True)
+class SalaryPreview:
+    annual: Callable[[int], int]
+    taxable_delta: int
+    tax_delta: int
+    outdated: frozenset[int]
+    history: list[PayrollRun]
+    lookup: Callable[[str], TaxRuleSet]
+
+
 def generate(
     session: Session,
     employment: Employment,
@@ -376,6 +429,7 @@ def generate(
     allow_stale_rules: bool = False,
     emit_event: bool = True,
     replacement_for: int | None = None,
+    preview: SalaryPreview | None = None,
 ) -> PayrollRun:
     """Assemble a forecast run for a pay period."""
     if end < start:
@@ -408,21 +462,25 @@ def generate(
             )
         if end > employment.end_date:  # final partial period
             end = employment.end_date
-    existing = session.scalars(
-        select(PayrollRun)
-        .where(
-            PayrollRun.employment_id == employment.id,
-            PayrollRun.period_start == start,
-            PayrollRun.period_end == end,
-            PayrollRun.status != PayrollRunStatus.corrected,
-        )
-        .order_by(PayrollRun.id.desc())
-    ).first()
-    if existing is not None:
-        return existing
+    if preview is None:
+        existing = session.scalars(
+            select(PayrollRun)
+            .where(
+                PayrollRun.employment_id == employment.id,
+                PayrollRun.period_start == start,
+                PayrollRun.period_end == end,
+                PayrollRun.status != PayrollRunStatus.corrected,
+            )
+            .order_by(PayrollRun.id.desc())
+        ).first()
+        if existing is not None:
+            return existing
+    annual_rate = preview.annual if preview else int
     fixed_leave_pence = unpaid_leave_pence
     if unpaid_leave_days is not None:
-        unpaid_leave_pence += unpaid_leave_for_days(session, employment, unpaid_leave_days, end)
+        unpaid_leave_pence += unpaid_leave_for_days(
+            session, employment, unpaid_leave_days, end, annual_rate
+        )
     if employment.employment_type == "piecework":
         entries = session.scalars(
             select(DeliveryEntry).where(
@@ -441,7 +499,7 @@ def generate(
         base = (
             0
             if employment.salary_policy == "equal_monthly" and salary_end < salary_start
-            else dom.gross_for_period(session, employment.id, salary_start, salary_end)
+            else dom.gross_for_period(session, employment.id, salary_start, salary_end, annual_rate)
         )
     overtime_groups: dict[Decimal, tuple[Decimal, int]] = {}
     for entry in ot.approved_entries(session, employment.id, start, end):
@@ -458,12 +516,16 @@ def generate(
         )
     )
     planned_bonus = sum(b.gross_pence for b in planned)
-    if planned and any(
-        payroll_month(r) == label_month
-        for r in session.scalars(
-            select(PayrollRun).where(
-                PayrollRun.employment_id == employment.id,
-                PayrollRun.status != PayrollRunStatus.corrected,
+    if (
+        preview is None
+        and planned
+        and any(
+            payroll_month(r) == label_month
+            for r in session.scalars(
+                select(PayrollRun).where(
+                    PayrollRun.employment_id == employment.id,
+                    PayrollRun.status != PayrollRunStatus.corrected,
+                )
             )
         )
     ):
@@ -482,18 +544,11 @@ def generate(
     tax_year = tax.tax_year_for(statutory_date)
     rules = None
     if employment.deduction_mode != "gross_only":
-        try:
-            rules = tax.rule_set(session, tax_year, employment.jurisdiction)
-        except TaxError:
-            # Forecasting beyond published HMRC tables: fall back to the
-            # newest known rules; the run still records which version
-            # computed it and can be regenerated when rates land.
-            if not allow_stale_rules:
-                raise
-            fallback = tax.latest_rule_set(session, employment.jurisdiction, not_after=tax_year)
-            if fallback is None or fallback.tax_year > tax_year:
-                raise
-            rules = fallback
+        rules = (
+            preview.lookup(tax_year)
+            if preview and allow_stale_rules
+            else forecast_rules(session, employment, tax_year, allow_stale=allow_stale_rules)
+        )
     params = json.loads(rules.params) if rules is not None else {}
     code = (
         "NT"
@@ -527,7 +582,20 @@ def generate(
         and tax.parse_tax_code(code).cumulative
         and not (weekly and tax_period == 53)
     )
-    ytd_gross, ytd_tax = prior_ytd(session, employment, statutory_date) if cumulative else (0, 0)
+    ytd_gross, ytd_tax = (
+        prior_ytd(
+            session,
+            employment,
+            statutory_date,
+            preview_outdated=preview.outdated if preview else None,
+            history=preview.history if preview else None,
+        )
+        if cumulative
+        else (0, 0)
+    )
+    if cumulative and preview:
+        ytd_gross += preview.taxable_delta
+        ytd_tax += preview.tax_delta
     if employment.deduction_mode == "gross_only":
         ded = Deductions(
             taxable_gross_pence=(
@@ -605,9 +673,13 @@ def generate(
     )
     _component(run, PayrollComponentKind.base_salary, "Base salary", base)
     for rate, (hours, pence) in overtime_groups.items():
-        unit = 'hour' if hours == 1 else 'hours'
-        _component(run, PayrollComponentKind.overtime,
-                   f"{hours.normalize():f} {unit} @ £{rate.normalize():f}", pence)
+        unit = "hour" if hours == 1 else "hours"
+        _component(
+            run,
+            PayrollComponentKind.overtime,
+            f"{hours.normalize():f} {unit} @ £{rate.normalize():f}",
+            pence,
+        )
     if bonus_pence:
         _component(run, PayrollComponentKind.bonus, "Bonus", bonus_pence)
     if allowance_pence:
@@ -632,6 +704,8 @@ def generate(
         )
     if noncash:
         _component(run, PayrollComponentKind.noncash, "Non-cash share award", -noncash)
+    if preview is not None:
+        return run
     session.add(run)
     session.flush()
     mark_later_forecasts_stale(session, run)

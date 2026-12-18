@@ -271,3 +271,10 @@ repair and rehearse discovery on the disposable copy before operational sign-off
 Programmatic migrations use the database selected by the caller, including staged restore copies. Percent characters in paths and URL escapes survive Alembic configuration interpolation.
 
 On first startup the app creates the parent directory for its configured SQLite file. Backup destinations may also include spaces, literal percent signs and apostrophes.
+
+
+## Overtime pay months (1.7.0)
+
+Migration 0087 adds a nullable pay month to overtime entries. Existing rows
+keep their original cutoff allocation. Back up before upgrading. Downgrade
+refuses to discard deferred pay months. Restore a pre-upgrade backup if needed.

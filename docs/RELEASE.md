@@ -123,7 +123,9 @@ publication. Approval of development PRs does not approve the live release.
      version and image label match the tag.
    - **publish** — multi-arch (amd64/arm64) push to GHCR as
      `…/family-finance-ha:X.Y.Z` + `:latest`.
-   - **release** — GitHub release with generated notes.
+   - **release** — GitHub prepends the matching `## X.Y.Z` section of
+     `addon/CHANGELOG.md` to the generated notes. Review that section for
+     user testing instructions before tagging. Retries keep existing notes.
 6. Deploy: pull the tagged image (docker-compose) or let the HA
    add-on pick up the new version.
 

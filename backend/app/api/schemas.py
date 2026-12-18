@@ -20,6 +20,7 @@ from pydantic import (
 
 from app.domain import appconfig, payroll_totals
 from app.domain.money import Money
+from app.domain.scenario_changes import Change
 from app.persistence.models import (
     AccountType,
     BudgetLineSide,
@@ -933,6 +934,9 @@ class OvertimeOut(BaseModel):
     pay_pence: int
     notes: str | None
     revision: str
+    deferred_to: date_t | None = None
+    normal_month: date_t | None = None
+    next_month: date_t | None = None
 
 
 class OvertimeWeekEntryIn(BaseModel):
@@ -949,6 +953,12 @@ class OvertimeWeekIn(BaseModel):
         if len({entry.id for entry in entries}) != len(entries):
             raise ValueError("overtime entry IDs must be unique")
         return entries
+
+
+class OvertimeMoveIn(OvertimeWeekIn):
+    week_start: date_t | None = None
+    undo: bool = False
+    payday_rule: str = Field(max_length=400)
 
 
 class OvertimeWeekOut(BaseModel):
@@ -1706,6 +1716,7 @@ class ScenarioIn(BaseModel):
 
 
 class ScenarioOpIn(BaseModel):
+    options: Change | None = None
     kind: str = Field(pattern="^(add|remove|shift)$")
     expected_movement_id: int | None = None
     account_id: int | None = None
@@ -1715,6 +1726,7 @@ class ScenarioOpIn(BaseModel):
 
 
 class ScenarioOpOut(BaseModel):
+    options: Change | None = None
     model_config = ConfigDict(from_attributes=True)
     id: int
     scenario_id: int
@@ -2047,6 +2059,7 @@ class BankConnectionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     provider: str
+    bank_route: str | None = None
     label: str | None
     status: str
     scopes: str
@@ -2055,7 +2068,7 @@ class BankConnectionOut(BaseModel):
 
 
 class BankConnectIn(BaseModel):
-    provider: str = Field(pattern="^starling$")
+    provider: str = Field(pattern="^(starling|enable_banking)$")
     token: SecretStr
     label: str | None = Field(default=None, max_length=200)
 

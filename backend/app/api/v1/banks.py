@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.api import schemas
 from app.api.audit import emit
 from app.api.deps import ActorDep, HouseholdDep, SessionDep, require_admin
+from app.api.v1 import uk_banks
 from app.domain import appconfig, banks, discovery, settle, vault
 from app.domain import sync as sync_domain
 from app.domain.banks import (
@@ -30,6 +31,7 @@ from app.domain.banks import (
 from app.domain.discovery import BankClient, DiscoveryError
 from app.domain.sync_lock import claim
 from app.domain.vault import Keyring
+from app.integrations.enable_banking import EnableBankingClient, client_for
 from app.integrations.starling import StarlingClient, starling_fetch
 from app.persistence.models import (
     Account,
@@ -46,6 +48,7 @@ from app.persistence.models import (
 log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/banking", tags=["banking"])
+router.include_router(uk_banks.router)
 
 
 def _client(request: Request) -> BankClient:
@@ -88,6 +91,10 @@ def connect(
     # Multiple live links per provider are allowed (e.g. a personal
     # PAT plus a joint-account PAT). A dead row for the same provider
     # is revived instead of minting a duplicate.
+    if body.provider == BankProvider.enable_banking.value:
+        validate = EnableBankingClient().validate_token
+    elif body.token.get_secret_value().lstrip().startswith("{"):
+        raise HTTPException(422, "Check the selected provider")
     existing = session.scalar(select(BankConnection).where(
         BankConnection.household_id == household.id,
         BankConnection.provider == BankProvider(body.provider),
@@ -160,6 +167,12 @@ def rotate(
             raise HTTPException(409, "sync already running; retry reauthentication later")
         session.refresh(c)
         try:
+            if body.provider != c.provider.value:
+                raise HTTPException(422, "Choose the original provider")
+            if c.provider == BankProvider.enable_banking:
+                validate = EnableBankingClient().validate_token
+            elif body.token.get_secret_value().lstrip().startswith("{"):
+                raise HTTPException(422, "Check the selected provider")
             banks.rotate(session, c, body.token.get_secret_value(),
                          validate, ring)
         except TokenInvalid as e:
@@ -206,6 +219,7 @@ def discover(
             raise HTTPException(409, "sync already running; retry discovery later")
         session.refresh(c)
         token = _read_token(session, c, ring)
+        client = client_for(c.provider, client)
         try:
             rows = discovery.discover(session, c, client, token)
         except ConnError as e:
@@ -249,9 +263,11 @@ def link(
         if acct_type not in ("personal", "joint"):
             raise HTTPException(
                 422, "account_type must be personal or joint")
+        provider = _conn(session, household.id, m.connection_id).provider
+        opening = (m.balance_pence or 0) if provider == BankProvider.starling else 0
         acct = Account(household_id=household.id,
                        name=m.external_label, type=acct_type,
-                       opening_balance_pence=m.balance_pence or 0,
+                       opening_balance_pence=opening,
                        opening_date=date.today())
         session.add(acct)
         session.flush()
@@ -319,6 +335,7 @@ def sync_balances(
             raise HTTPException(409, "sync already running; retry balance refresh later")
         session.refresh(c)
         token = _read_token(session, c, ring)
+        client = client_for(c.provider, client)
         try:
             n = discovery.sync_balances(session, c, client, token)
         except ConnError as e:
@@ -373,7 +390,7 @@ def sync_transactions(
                 BankAccountMapping.account_id.is_not(None))):
             assert mapping.account_id is not None
             cursor = sync_domain.cursor_for(session, mapping.account_id,
-                                            TransactionSource.starling)
+                                            TransactionSource(c.provider.value))
             cursor.refresh_requested = True
             results.append({"mapping_id": mapping.id, "status": "queued",
                             "inserted": 0, "deduped": 0, "merge_candidates": 0,
@@ -400,7 +417,7 @@ def _sync_transactions(
     ).where(
         BankAccountMapping.connection_id == c.id,
         BankAccountMapping.status == MappingStatus.linked,
-        SyncCursor.source == TransactionSource.starling,
+        SyncCursor.source == TransactionSource(c.provider.value),
         SyncCursor.retry_at > datetime.now()).limit(1))
     provider_retry = banks.connection_retry_at(session, c)
     retry_at = provider_retry or (blocked.retry_at if blocked else None)
@@ -412,6 +429,7 @@ def _sync_transactions(
         _require_queue_worker(request, retry_at=retry_at)
     try:
         token = banks.token(session, c, ring)
+        client = client_for(c.provider, client)
     except ConnError as e:
         raise HTTPException(422, str(e)) from e
     # Reconcile provider state first — account renames/closures and
@@ -454,16 +472,16 @@ def _sync_transactions(
             continue
         provider_retry = banks.connection_retry_at(session, c)
         if provider_retry is not None:
-            cursor = sync_domain.cursor_for(session, acct.id, TransactionSource.starling)
+            cursor = sync_domain.cursor_for(session, acct.id, TransactionSource(c.provider.value))
             cursor.retry_at = (max(cursor.retry_at, provider_retry)
                                if cursor.retry_at else provider_retry)
         # issue #70: a refresh during an active backoff window is
         # queued on the cursor, not bypassed — the scheduler drains
         # it once the window lifts.
         if sync_domain.request_refresh(
-                session, acct.id, TransactionSource.starling):
+                session, acct.id, TransactionSource(c.provider.value)):
             cursor = sync_domain.cursor_for(
-                session, acct.id, TransactionSource.starling)
+                session, acct.id, TransactionSource(c.provider.value))
             _require_queue_worker(request, retry_at=cursor.retry_at)
             results.append({"mapping_id": m.id, "status": "queued",
                             "inserted": 0, "deduped": 0,
@@ -472,7 +490,7 @@ def _sync_transactions(
             continue
         try:
             run = sync_domain.sync_account(
-                session, acct, TransactionSource.starling,
+                session, acct, TransactionSource(c.provider.value),
                 starling_fetch(client, token, m.external_uid,
                                str(m.external_category_uid),
                                historical_since=historical_since,
@@ -483,7 +501,7 @@ def _sync_transactions(
                     409, "sync already running; retry historical refresh later") from None
             _require_queue_worker(request)
             sync_domain.cursor_for(session, acct.id,
-                                   TransactionSource.starling).refresh_requested = True
+                                   TransactionSource(c.provider.value)).refresh_requested = True
             session.commit()
             results.append({"mapping_id": m.id, "status": "queued", "inserted": 0,
                             "deduped": 0, "merge_candidates": 0, "error": None})

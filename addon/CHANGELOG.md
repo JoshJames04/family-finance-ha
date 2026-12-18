@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+## 1.7.0
+
+- Refresh fonts, icons and frontend build and test dependencies (#696).
+- Preview recurring income or expenses, salary changes for one employer and changes
+  to contributions in Scenarios, without modifying real payroll or transfers.
+- Schedule funding between a main account and a bills space from Upcoming.
+- Search UK banks and credit cards by name. Connect through a separately
+  configured TrueLayer Data app with approved access, or import a statement.
+  Starling direct and existing Enable Banking sessions remain available.
+- Move one overtime entry or a Monday–Sunday sheet to the next pay month
+  and undo the change from Overtime (#695). Original work dates, pay rates
+  and approvals stay intact. Approved changes update the affected forecasts.
+- The bank picker recommends direct Starling, verified Open Banking products
+  or a statement import depending on availability. Search Halifax for Lloyds.
+  Monzo uses Open Banking because its developer API excludes public apps.
+- Salary scenarios reuse payroll history and tax rules within each preview.
+  Saving still checks the full two years and leaves actual payroll unchanged.
+- **UK Open Banking preview (#563).** We checked TrueLayer's published
+  permissions and used simulated bank responses. We haven't tested the new
+  connector with live accounts at each bank. We can't do that without access
+  to those accounts, so we need customers of each bank to verify their setup.
+  Please check sign-in, compare the booked balance and recent transactions
+  with your bank, then sync again and check for duplicates. If something fails,
+  report the bank, product, app version and step. Keep credentials, consent
+  links and financial details private.
+- Upgrade frontend compilation to TypeScript 7 while isolating API generation.
+- Back up before upgrading. Migrations add scenario settings and bank feed
+  sources. Downgrading after using the new feed requires a pre-upgrade backup.
+
 ## 1.6.1
 
 ### Fixed

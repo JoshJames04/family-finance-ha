@@ -152,16 +152,17 @@ def seed_rule_sets(session: Session) -> int:
     """Insert embedded rule sets missing from tax_rule_set. Existing
     rows are never touched â€” corrections arrive as a new version."""
     raw = json.loads(_DATA.read_text(encoding="utf-8"))
+    existing = {
+        (year, region, version)
+        for year, region, version in session.execute(
+            select(TaxRuleSet.tax_year, TaxRuleSet.jurisdiction, TaxRuleSet.version)
+        )
+    }
     added = 0
     for s in raw["sets"]:
-        exists = session.execute(
-            select(TaxRuleSet).where(
-                TaxRuleSet.tax_year == s["tax_year"],
-                TaxRuleSet.jurisdiction == s["jurisdiction"],
-                TaxRuleSet.version == s["version"],
-            )
-        ).scalar_one_or_none()
-        if exists is None:
+        key = (s["tax_year"], TaxJurisdiction(s["jurisdiction"]), int(s["version"]))
+        if key not in existing:
+            existing.add(key)
             session.add(
                 TaxRuleSet(
                     tax_year=s["tax_year"],
@@ -183,14 +184,6 @@ def rule_set(session: Session, tax_year: str, jurisdiction: TaxJurisdiction) -> 
         .order_by(TaxRuleSet.version.desc())
         .limit(1)
     ).scalar_one_or_none()
-    if row is None:
-        seed_rule_sets(session)
-        row = session.execute(
-            select(TaxRuleSet)
-            .where(TaxRuleSet.tax_year == tax_year, TaxRuleSet.jurisdiction == jurisdiction)
-            .order_by(TaxRuleSet.version.desc())
-            .limit(1)
-        ).scalar_one_or_none()
     if row is None:
         raise TaxError(f"no rule set for {tax_year}/{jurisdiction}")
     return row
