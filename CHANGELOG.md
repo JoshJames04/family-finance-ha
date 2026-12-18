@@ -11,8 +11,13 @@ release pipeline (multi-arch GHCR image + GitHub release).
 
 ## [Unreleased]
 
+## [1.7.0]
+
 ### Added
 
+- Preview recurring income, spending, employer salary changes and scheduled
+  contributions in Scenarios without changing payroll or transfers (#576).
+- Schedule a transfer into a personal bills space from Upcoming (#645).
 - Move one overtime entry or a Monday–Sunday sheet to the next pay month
   and undo the change from Overtime (#695). Original work dates, pay rates
   and approvals stay intact. Approved changes update the affected forecasts.
@@ -29,6 +34,12 @@ release pipeline (multi-arch GHCR image + GitHub release).
   with your bank, then sync again and check for duplicates. If something fails,
   report the bank, product, app version and step. Keep credentials, consent
   links and financial details private.
+
+### Changed
+
+- Build the frontend with TypeScript 7 and a separate locked API generator
+  (#555). Use Node 26 to build add-on assets and refresh the Inter font,
+  icons, Vite, Playwright, browser test tools and type definitions (#696).
 
 ## [1.6.1] - 2026-12-12
 
