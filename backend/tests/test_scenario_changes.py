@@ -405,3 +405,57 @@ def test_missing_inputs_and_private_scope(session, household):
     op = ScenarioOp(expected_date=TODAY, options=options.model_dump(mode="json"))
     with pytest.raises(ValueError, match="tax settings"):
         salary_rows(session, emp, [op], TODAY, TODAY + timedelta(days=60))
+
+
+def test_salary_preview_reuses_history_and_rules_only_for_this_request(session, household):
+    import calendar
+
+    from sqlalchemy import event
+
+    from app.domain.scenario_changes import salary_rows
+    from app.persistence.models import ScenarioOp
+
+    today = date(2025, 4, 1)
+    emp, _, _ = employment(session, household, start=today)
+    for i in range(12):
+        year, month = divmod(2025 * 12 + 3 + i, 12)
+        month += 1
+        run = payrun.generate(
+            session,
+            emp,
+            start=date(year, month, 1),
+            end=date(year, month, calendar.monthrange(year, month)[1]),
+            pay_date=date(year, month, 28),
+            allow_stale_rules=True,
+        )
+        schedule.rematerialize_payroll_run(session, run, today=today)
+    session.flush()
+    op = ScenarioOp(
+        expected_date=today,
+        options=Salary(type="salary", employer_id=emp.id, mode="percent", value=500).model_dump(
+            mode="json"
+        ),
+    )
+    session.expire_all()
+    statements = []
+
+    def record(conn, cursor, sql, params, ctx, many):
+        statements.append(sql)
+
+    connection = session.connection()
+    event.listen(connection, "before_cursor_execute", record)
+    try:
+        rows = salary_rows(session, emp, [op], today, today + timedelta(days=365))
+    finally:
+        event.remove(connection, "before_cursor_execute", record)
+    assert len(rows) == 12
+    assert all(net > movement.amount_pence for movement, net in rows)
+    assert all(sql.startswith("SELECT") for sql in statements)
+    assert sum("FROM tax_rule_set" in sql for sql in statements) <= 4
+    assert sum("FROM payroll_component" in sql for sql in statements) <= 2
+    assert len(statements) < 110
+
+    run.forecast_stale = True
+    session.flush()
+    with pytest.raises(ValueError, match="stale"):
+        salary_rows(session, emp, [op], today, today + timedelta(days=365))

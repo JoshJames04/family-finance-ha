@@ -174,8 +174,10 @@ def salary_rows(
     shifted_ids: tuple[int, ...] = (),
 ) -> list[tuple[ExpectedMovement, int]]:
     """Reprice scheduled forecasts in statutory order, carrying PAYE deltas per year."""
+    from functools import cache
+
     from app.domain.schedule import _employment_net_estimate
-    from app.persistence.models import ExpectedMatch
+    from app.persistence.models import ExpectedMatch, TaxRuleSet
 
     # Shifted receipts keep their original pay date for salary eligibility.
     # Avoid pulling unrelated overdue pay into the cumulative calculation.
@@ -196,8 +198,19 @@ def salary_rows(
             )
         )
     )
-    protected = protected_run_ids(session, [r for r, _ in rows])
-    outdated = frozenset(r.id for r in payrun.outdated_forecasts(session, emp))
+
+    # One employer, one preview. Never reuse tax tables or YTD history after an edit.
+    @cache
+    def lookup(year: str) -> TaxRuleSet:
+        return payrun.forecast_rules(session, emp, year, allow_stale=True)
+
+    history = payrun.payroll_history(session, emp, with_components=True) if rows else []
+    protected = protected_run_ids(session, [r for r, _ in rows]) if rows else set()
+    outdated = (
+        frozenset(r.id for r in payrun.outdated_forecasts(session, emp, lookup=lookup))
+        if rows
+        else frozenset()
+    )
     carry: dict[str, tuple[int, int]] = {}
     result = []
     seen: set[int] = set()
@@ -247,6 +260,8 @@ def salary_rows(
                 gross_delta,
                 tax_delta,
                 outdated,
+                history,
+                lookup,
             ),
         )
         taxable = json.loads(preview.calculation_inputs or "{}")["taxable_pence"]

@@ -279,7 +279,17 @@ Banking subscription. Choose **Banking → Choose a bank** (or **Connect another
 and search by name. **Import a statement** goes straight to the import preview.
 [Starling](https://developer.starlingbank.com/faq) supports personal tokens.
 [Monzo](https://docs.monzo.com/) explicitly restricts its developer API to
-personal use. Most UK institutions require consent through an approved provider.
+personal use and says it is unsuitable for public apps. The picker recommends
+direct Starling for your own account, then a verified Open Banking product,
+then statement import if sync is unavailable. You can also use an existing
+read-only Enable Banking session. Renewals stay on their original provider
+and product. Importing statements does not renew consent.
+
+[Wise personal tokens](https://docs.wise.com/guides/developer/auth-and-security/personal-api-token)
+cannot retrieve UK statements, and the [Revolut Business API](https://developer.revolut.com/docs/guides/manage-accounts/get-started/sign-up-for-revolut-business-account)
+does not cover personal accounts. Search for [Halifax](https://support.truelayer.com/hc/en-us/articles/50052854886673-Halifax-is-Migrating-to-Lloyds-What-This-Means-for-Your-Integration)
+to find Lloyds for new connections. Banks outside the configured provider’s
+coverage stay searchable for imports. No bank credentials are needed to import.
 
 ### Bank and credit card directory
 

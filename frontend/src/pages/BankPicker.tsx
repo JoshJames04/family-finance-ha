@@ -15,7 +15,14 @@ type Product = "accounts" | "cards";
 const normalise = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 const aliases: Record<string, string> = {
   "ob-amex": "Amex", "ob-ms": "Marks and Spencer", "ob-bos": "BoS",
-  "ob-rbs": "RBS", "ob-transferwise": "TransferWise",
+  "ob-lloyds": "Halifax", "ob-rbs": "RBS", "ob-transferwise": "TransferWise",
+};
+
+const accessNotes: Record<string, string> = {
+  "ob-monzo": "Monzo reserves its developer API for personal projects. Use Open Banking for automatic sync.",
+  "ob-transferwise": "Wise personal tokens cannot download statements for UK accounts.",
+  "ob-revolut": "Revolut’s direct Business API does not cover personal accounts.",
+  "ob-lloyds": "Halifax uses Lloyds for new Open Banking connections.",
 };
 
 function initials(bank: Bank) {
@@ -47,15 +54,25 @@ export function BankPicker({ renewal, onClose, onDirect, onConnected }: {
   const [redirect, setRedirect] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const banks = data?.institutions ?? [];
+  // A directory listing alone never authorises a connection. Keep unsupported
+  // banks searchable without inheriting products from the offline catalogue.
+  const available = data?.institutions ?? [];
+  const banks = [...available, ...(data?.statement_only ?? [])];
+  if (!banks.some(b => b.id === "ob-starling")) {
+    banks.push({ id: "ob-starling", name: "Starling", products: [] });
+  }
   const bank = banks.find(b => b.id === selected);
   const matches = banks.filter(b => [b.name, b.id.slice(3), aliases[b.id] ?? ""]
-    .some(s => normalise(s).includes(normalise(query))));
-  if (!banks.some(b => b.id === "ob-starling") && "starling".includes(normalise(query))) {
-    matches.push({ id: "ob-starling", name: "Starling", products: [] });
-    matches.sort((a, b) => a.name.localeCompare(b.name));
+    .some(s => normalise(s).includes(normalise(query))))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  function enabled(id: string) {
+    return data?.verified ? available.find(b => b.id === id) : undefined;
   }
-  const setup = settings || (!!selected && data && !data.configured && selected !== "ob-starling");
+  const direct = selected === "ob-starling" && !renewal;
+  const options = (["accounts", "cards"] as const).filter(product =>
+    enabled(selected)?.products.includes(product)
+    && (!renewal || renewal.bank_route === selected + "/" + product));
+  const preferImport = selected && !settings && !direct && !options.length && !directory.loading;
   function back() {
     if (renewal && !settings && !url) return onClose();
     if (!settings && !url) setSelected("");
@@ -76,11 +93,11 @@ export function BankPicker({ renewal, onClose, onDirect, onConnected }: {
       setUrl(result.url);
     });
   }
-  const title = setup ? "Set up UK Open Banking" : selected
+  const title = settings ? "Set up UK Open Banking" : selected
     ? (renewal ? "Renew " : "Connect ") + (bank?.name ?? renewal?.label ?? "bank") : "Choose your bank";
   return <Dialog open onOpenChange={o => { if (!o && !busy) onClose(); }}
-    title={title} description={setup ? "One-time household setup by an administrator."
-      : selected ? "Read-only access to balances and transactions."
+    title={title} description={settings ? "One-time household setup by an administrator."
+      : selected ? "Choose how to bring transactions into Family Finance."
       : "Find a UK bank, building society or credit card provider."}
     footer={<div className="flex flex-wrap items-center justify-between gap-2 w-full">
       {selected || settings ? <Button variant="ghost" disabled={busy} onClick={back}>
@@ -88,12 +105,14 @@ export function BankPicker({ renewal, onClose, onDirect, onConnected }: {
       </Button> : <Button variant="ghost" size="sm" onClick={() => setSettings(true)}>
         <Settings2 /> Open Banking setup
       </Button>}
-      <Link className="inline-flex items-center gap-2 text-[13px] font-medium hover:underline"
+      <Link className={preferImport
+          ? "inline-flex items-center gap-2 text-[13px] font-medium bg-fg text-bg rounded-lg px-3 py-2"
+          : "inline-flex items-center gap-2 text-[13px] font-medium hover:underline"}
         to="/transactions?import=statement"><FileUp className="size-4" /> Import a statement</Link>
     </div>}>
     <div className="grid gap-3 text-[13px]">
       {error && <p role="alert" className="text-negative">{error}</p>}
-      {setup ? <form className="grid gap-4" onSubmit={e => {
+      {settings ? <form className="grid gap-4" onSubmit={e => {
         e.preventDefault();
         void run(async () => {
           try {
@@ -105,7 +124,7 @@ export function BankPicker({ renewal, onClose, onDirect, onConnected }: {
           } finally { setSecret(""); }
         });
       }}>
-        <p>{bank ? bank.name + " uses" : "These banks use"} TrueLayer. You need a dedicated
+        <p>For automatic sync through TrueLayer, you need a dedicated
           Data API app with UK access. Availability and charges depend on your provider agreement.</p>
         <ol className="list-decimal pl-5 space-y-2 text-fg-muted">
           <li>Open <a href="https://console.truelayer.com/" target="_blank" rel="noreferrer"
@@ -122,9 +141,6 @@ export function BankPicker({ renewal, onClose, onDirect, onConnected }: {
         <Button variant="primary" type="submit" disabled={busy || !client.trim() || !secret.trim()}>
           {busy ? "Checking banks…" : "Save and check banks"}
         </Button>
-        {!settings && !renewal && <Button variant="ghost" type="button" onClick={() => setSelected("")}>
-          Choose a different bank
-        </Button>}
       </form> : url ? <form className="grid gap-4" onSubmit={e => {
         e.preventDefault();
         void run(async () => {
@@ -150,22 +166,37 @@ export function BankPicker({ renewal, onClose, onDirect, onConnected }: {
         </Button>
         <Button variant="ghost" type="button" disabled={busy} onClick={back}>Restart consent</Button>
       </form> : selected ? <>
-        {selected === "ob-starling" && !renewal && <Button variant="primary"
-          onClick={() => onDirect("starling")}>Use a Starling personal access token</Button>}
-        {data?.verified && bank ? <>
-          <p className="flex gap-2 text-fg-muted"><ShieldCheck className="size-4 shrink-0 text-positive" />
-            Approve access through TrueLayer. You can revoke consent at your bank.</p>
-          {(["accounts", "cards"] as const).filter(product => bank.products.includes(product)
-            && (!renewal || renewal.bank_route === selected + "/" + product)).map(product =>
-            <Button key={product} disabled={busy} variant="secondary" onClick={() => start(product)}>
+        {direct && <>
+          <p className="font-medium">Recommended · Direct connection</p>
+          <p className="text-fg-muted">Use a read-only token for your own Starling account. No Open Banking provider needed.</p>
+          <Button variant="primary" onClick={() => onDirect("starling")}>Connect directly to Starling</Button>
+        </>}
+        {accessNotes[selected] && <p className="text-fg-muted">{accessNotes[selected]}</p>}
+        {options.length > 0 ? <>
+          <p className="flex items-center gap-2 font-medium">
+            <ShieldCheck className="size-4 shrink-0 text-positive" />
+            {direct ? "Alternative" : renewal ? "Renew access" : "Recommended"} · Open Banking
+          </p>
+          <p className="text-fg-muted">Approve read-only access through TrueLayer. You can revoke consent at your bank.</p>
+          {options.map(product =>
+            <Button key={product} disabled={busy} variant={direct ? "secondary" : "primary"} onClick={() => start(product)}>
               {product === "cards" ? "Connect credit cards" : "Connect bank accounts"}
             </Button>)}
-        </> : data?.configured && !data.verified ? <p>Could not verify availability.
-          Check your Open Banking setup or retry later.</p> : data && !bank && selected !== "ob-starling"
-          ? <p>This bank is unavailable for your app. You can still import a statement.</p> : null}
+        </> : preferImport ? <>
+          <p className="font-medium">Recommended · Statement import</p>
+          <p className="text-fg-muted">{directory.error || (data?.configured && !data.verified)
+            ? "We couldn’t check Open Banking availability. Import a statement now or try again later."
+            : data?.configured
+            ? "Your provider hasn’t enabled this bank or product. You can still import a statement."
+            : "Import transactions now without a provider. For automatic sync, an administrator can check access with TrueLayer."}</p>
+          {renewal && <p>Importing a statement won’t renew your connection.</p>}
+        </> : null}
         {directory.loading && <p>Checking banks…</p>}
-        {directory.error && <p role="alert">{directory.error}</p>}
-        <Button variant="ghost" disabled={busy} onClick={() => setSettings(true)}>Open Banking setup</Button>
+        {!direct && <Button variant="secondary" disabled={busy} onClick={() => setSettings(true)}>
+          {data?.configured ? "Open Banking setup" : "Set up UK Open Banking"}
+        </Button>}
+        {!renewal && !direct && <button className="text-fg-muted hover:underline"
+          onClick={() => onDirect("enable_banking")}>Already have an Enable Banking session?</button>}
       </> : <>
         <div className="relative">
           <Search className="absolute top-1/2 left-3 -translate-y-1/2 size-4 text-fg-muted" />
@@ -174,16 +205,15 @@ export function BankPicker({ renewal, onClose, onDirect, onConnected }: {
         </div>
         <div className="text-fg-muted text-[12px]" role="status">
           {directory.loading ? "Checking banks…" : directory.error ? "Bank directory unavailable."
-            : data?.verified ? "Showing banks enabled for your app and Starling direct."
+            : data?.verified ? "Choose a bank to see your best available connection."
             : data?.configured ? "Directory offline. Open Banking access needs verification."
-            : "Starling connects directly. Other banks require Open Banking setup."}
+            : "Direct sync where available. Import statements without a provider."}
           {(directory.error || (data?.configured && !data.verified)) &&
             <button className="ml-2 underline" onClick={() => { setSaved(null); directory.refetch(); }}>Retry</button>}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[40vh] overflow-y-auto scrollbar-thin p-1">
           {matches.map(b => <button key={b.id} aria-label={b.name}
             onClick={() => {
-              if (b.id === "ob-starling" && !data?.verified) return onDirect("starling");
               setSelected(b.id); setError("");
             }}
             className="flex items-center gap-2.5 rounded-xl border border-border px-3 py-3 text-left hover:bg-surface-2">
@@ -193,7 +223,9 @@ export function BankPicker({ renewal, onClose, onDirect, onConnected }: {
             </span>
             <span className="min-w-0 flex-1"><span className="block font-medium">{b.name}</span>
               <span className="block text-[11.5px] text-fg-muted">
-                {b.id === "ob-starling" ? "Direct connection" : products(b)}
+                {b.id === "ob-starling" ? "Direct connection" : enabled(b.id)
+                  ? "Open Banking · " + products(b)
+                  : data && !data.configured ? "Import · Open Banking setup" : "Statement import"}
               </span></span><ChevronRight className="size-3.5 shrink-0 text-fg-subtle" />
           </button>)}
         </div>

@@ -10,6 +10,11 @@
 - Search UK banks and credit cards by name. Connect through a separately
   configured TrueLayer Data app with approved access, or import a statement.
   Starling direct and existing Enable Banking sessions remain available.
+- The bank picker recommends direct Starling, verified Open Banking products
+  or a statement import depending on availability. Search Halifax for Lloyds.
+  Monzo uses Open Banking because its developer API excludes public apps.
+- Salary scenarios reuse payroll history and tax rules within each preview.
+  Saving still checks the full two years and leaves actual payroll unchanged.
 - **UK Open Banking preview (#563).** We checked TrueLayer's published
   permissions and used simulated bank responses. We haven't tested the new
   connector with live accounts at each bank. We can't do that without access

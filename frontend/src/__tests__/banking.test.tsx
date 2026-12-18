@@ -22,7 +22,7 @@ const MAPPING = {
 
 function stubFetch(
   calls: { url: string; method: string; body: string }[],
-  opts: { configured?: boolean; connections?: object[]; mappings?: object[] } = {},
+  opts: { configured?: boolean; offline?: boolean; connections?: object[]; mappings?: object[] } = {},
 ) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(
     (input, init) => {
@@ -30,7 +30,10 @@ function stubFetch(
       const method = init?.method ?? "GET";
       calls.push({ url, method, body: String(init?.body ?? "") });
       const body = url.endsWith("/uk/banks")
-        ? { configured: !!opts.configured, verified: !!opts.configured, institutions: [
+        ? { configured: !!opts.configured, verified: !!opts.configured && !opts.offline, statement_only: [
+          { id: "ob-lloyds", name: "Lloyds", products: ["accounts"] },
+        ], institutions: [
+          { id: "ob-starling", name: "Starling", products: ["accounts"] },
           { id: "ob-amex", name: "American Express", products: ["cards"] },
           { id: "ob-monzo", name: "Monzo", products: ["accounts", "cards"] },
         ] }
@@ -66,6 +69,7 @@ describe("Banking", () => {
     render(<MemoryRouter><Banking /></MemoryRouter>);
     await user.click(await screen.findByRole("button", { name: /Choose a bank/ }));
     await user.click(screen.getByRole("button", { name: "Starling" }));
+    await user.click(screen.getByRole("button", { name: "Connect directly to Starling" }));
     await user.type(screen.getByLabelText(/Personal access token/), "tok_test_123");
     await user.type(screen.getByLabelText("Label"), "Joint");
     await user.click(screen.getByRole("button", { name: "Connect" }));
@@ -102,6 +106,7 @@ describe("Banking", () => {
     });
     await user.click(await screen.findByRole("button", { name: /Choose a bank/ }));
     await user.click(screen.getByRole("button", { name: "Starling" }));
+    await user.click(screen.getByRole("button", { name: "Connect directly to Starling" }));
     expect(screen.getByLabelText<HTMLInputElement>(/Personal access token/).value).toBe("");
   });
 
@@ -114,9 +119,44 @@ describe("Banking", () => {
     await user.type(screen.getByLabelText("Search banks"), "Amex");
     expect(screen.queryByRole("button", { name: "Monzo" })).toBeNull();
     await user.click(await screen.findByRole("button", { name: "American Express" }));
-    expect(screen.getByText("Set up UK Open Banking")).toBeTruthy();
+    expect(screen.getByText("Recommended · Statement import")).toBeTruthy();
+    expect(screen.queryByLabelText("Client secret")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Set up UK Open Banking" }));
+    expect(screen.getByLabelText("Client secret")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Import a statement" }).getAttribute("href"))
       .toBe("/transactions?import=statement");
+    expect(calls.filter(c => c.method === "POST")).toHaveLength(0);
+  });
+
+  it("prefers direct access over verified Open Banking and keeps Monzo on consent", async () => {
+    const calls: { url: string; method: string; body: string }[] = [];
+    stubFetch(calls, { configured: true });
+    const user = userEvent.setup();
+    render(<MemoryRouter><Banking /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: /Choose a bank/ }));
+    await user.click(await screen.findByRole("button", { name: "Starling" }));
+    expect(await screen.findByText("Recommended · Direct connection")).toBeTruthy();
+    expect(await screen.findByText("Alternative · Open Banking")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("button", { name: "Monzo" }));
+    expect(screen.getByText("Recommended · Open Banking")).toBeTruthy();
+    expect(screen.getByText(/Monzo reserves/)).toBeTruthy();
+    expect(screen.queryByText(/Connect directly/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Connect credit cards" })).toBeTruthy();
+    expect(calls.filter(c => c.method === "POST")).toHaveLength(0);
+  });
+
+  it.each([false, true])("never starts consent from catalogue data (offline %s)", async offline => {
+    const calls: { url: string; method: string; body: string }[] = [];
+    stubFetch(calls, { configured: true, offline });
+    const user = userEvent.setup();
+    render(<MemoryRouter><Banking /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: /Choose a bank/ }));
+    await user.type(screen.getByLabelText("Search banks"), offline ? "Monzo" : "Halifax");
+    await user.click(await screen.findByRole("button", { name: offline ? "Monzo" : "Lloyds" }));
+    expect(screen.getByText("Recommended · Statement import")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Connect (bank accounts|credit cards)/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "Import a statement" })).toBeTruthy();
     expect(calls.filter(c => c.method === "POST")).toHaveLength(0);
   });
 

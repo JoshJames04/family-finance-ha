@@ -32,6 +32,17 @@ class Directory(BaseModel):
     configured: bool
     verified: bool
     institutions: list[tl.Institution]
+    statement_only: list[tl.Institution] = Field(default_factory=list)
+
+    @classmethod
+    def verified_banks(cls, available: list[tl.Institution]) -> Directory:
+        enabled = {bank.id for bank in available}
+        return cls(
+            configured=True,
+            verified=True,
+            institutions=available,
+            statement_only=[bank for bank in tl.directory() if bank.id not in enabled],
+        )
 
 
 class Setup(BaseModel):
@@ -81,9 +92,7 @@ def directory(session: SessionDep, household: HouseholdDep, ring: Ring) -> Direc
     if configured:
         try:
             config = _read(session, household.id, _APP, ring)
-            return Directory(
-                configured=True, verified=True, institutions=tl.directory(config["client_id"])
-            )
+            return Directory.verified_banks(tl.directory(config["client_id"]))
         except (banks.ConnError, HTTPException):
             pass
     return Directory(configured=configured, verified=False, institutions=tl.directory())
@@ -109,7 +118,7 @@ def setup(
     vault.store(session, household.id, _APP, json.dumps(config).encode(), ring)
     emit(session, household.id, actor, "bank_directory_setup", "household", household.id)
     session.commit()
-    return Directory(configured=True, verified=True, institutions=available)
+    return Directory.verified_banks(available)
 
 
 def _renew(session: Session, hid: int, choice: Selection) -> BankConnection | None:

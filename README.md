@@ -123,7 +123,7 @@ With the Family Finance integration, Energy automatically links a single Home As
 | Database | SQLite (persistent volume, WAL mode) |
 | Hosting | Home Assistant OS app (ingress) |
 | HA integration | Custom integration (sensors + services) |
-| Banking | Starling, TrueLayer UK and Enable Banking UK (read-only) |
+| Banking | Direct Starling, verified TrueLayer UK products, existing Enable Banking sessions and statement imports. [Choose a connection](docs/SECURITY.md#another-uk-bank-optional) |
 | CI/CD | GitHub Actions |
 
 Full rationale and trade-offs are documented in

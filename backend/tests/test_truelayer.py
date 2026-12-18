@@ -117,6 +117,8 @@ def ring(provider, session, household, tmp_path):
     config = routes.Setup(client_id="sample", client_secret="test-secret")
     result = routes.setup(config, household, session, keys, "test")
     assert result.verified and [b.id for b in result.institutions] == ["ob-monzo"]
+    assert "ob-amex" in {b.id for b in result.statement_only}
+    assert "ob-monzo" not in {b.id for b in result.statement_only}
     return keys
 
 

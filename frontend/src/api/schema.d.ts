@@ -5549,6 +5549,8 @@ export interface components {
             verified: boolean;
             /** Institutions */
             institutions: components["schemas"]["Institution"][];
+            /** Statement Only */
+            statement_only?: components["schemas"]["Institution"][];
         };
         /** DispatchOut */
         DispatchOut: {
