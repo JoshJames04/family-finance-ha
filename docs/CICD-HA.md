@@ -27,11 +27,11 @@ Scheduled npm updates keep `@types/node` on the application's Node 22 API line;
 its major upgrades require a deliberate runtime/toolchain change. Patch and
 minor typings updates remain enabled.
 
-TypeScript major updates also require an explicit compatibility review:
-`openapi-typescript` 7.13 requires TypeScript 5. Keep the compiler on its
-supported 5.x line until the API generator supports a newer major. Do not
-bypass peer checks with `--force` or `--legacy-peer-deps`; minor and patch
-updates remain grouped and enabled.
+The app builds with TypeScript 7. Running `npm run gen:api` from frontend
+installs the locked generator in scripts/generator with scripts disabled.
+Only that tool uses TypeScript 5 to satisfy openapi-typescript 7.13's peer
+range. Keep its lockfile separate and check both dependency trees in CI.
+No peer override or global executable is needed.
 
 Scheduled npm version updates are grouped into one `npm-dependencies` PR per
 weekly run. Python and GitHub Actions retain their existing update policies.

@@ -114,7 +114,15 @@ export function Transactions() {
   const [correcting, setCorrecting] = useState<Txn | null>(null);
   const [noting, setNoting] = useState<Txn | null>(null);
   const [splitting, setSplitting] = useState<Txn | null>(null);
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState(searchParams.get("import") === "statement");
+  function closeImport() {
+    setImporting(false);
+    if (searchParams.has("import")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("import");
+      setSearchParams(next, { replace: true });
+    }
+  }
   const [page, setPage] = useState(1);
   const [loaded, setLoaded] = useState<Txn[]>([]);
   const ledgerScope = JSON.stringify([getHouseholdId(), getProfileId(), filters]);
@@ -601,8 +609,8 @@ export function Transactions() {
       {importing && (
         <ImportDialog
           accounts={accounts.data?.items ?? []}
-          onClose={() => setImporting(false)}
-          onDone={() => { setImporting(false); refresh(); }}
+          onClose={closeImport}
+          onDone={() => { closeImport(); refresh(); }}
         />
       )}
       <SaveFilterDialog

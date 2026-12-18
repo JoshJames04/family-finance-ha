@@ -29,6 +29,8 @@ from app.core.settings import Settings
 from app.domain import sync as sync_domain
 from app.persistence.models import (
     BankAccountMapping,
+    BankConnection,
+    BankProvider,
     MappingStatus,
     TransactionSource,
 )
@@ -90,7 +92,8 @@ async def starling_webhook(request: Request,
     refreshed = 0
     if account_uid:
         mappings = list(session.scalars(
-            select(BankAccountMapping).where(
+            select(BankAccountMapping).join(BankConnection).where(
+                BankConnection.provider == BankProvider.starling,
                 BankAccountMapping.external_uid == account_uid,
                 BankAccountMapping.status == MappingStatus.linked,
                 BankAccountMapping.account_id.is_not(None))).all())

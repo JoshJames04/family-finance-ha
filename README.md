@@ -63,12 +63,29 @@ tax corrections, loan attribution, and seasonal actual versus committed budgets.
   Each future point shows its daily net scheduled change and closing balance.
   A scheduled transfer to a bills space reduces the source account on the
   transfer date. Bills paid by that space appear in its own forecast.
+- **Scenarios** — select a horizon and add a one-off, recurring amount,
+  employer salary change or revised contribution. Preview the dates and
+  effect before saving. A salary adjustment applies to forecasts paid
+  within the inclusive dates and uses each period's underlying salary.
+  Forecast runs use payroll deductions and cumulative tax. Standalone
+  estimates use the same regular-pay estimate as Forecast. Use Shift
+  for an early or late payday. Adjust each contributor's agreed transfer
+  separately and run each account to compare closing balances and the first
+  shortfall. Only complete, unpaid pairs are repriced. These changes stay
+  in the scenario and never create a payment or change approval history.
 - **UK payroll** — salary history, overtime (configurable multipliers), PAYE,
   National Insurance, student loans, pension and payslip reconciliation.
   Overtime is grouped into Monday–Sunday weekly sheets, including historical
   entries, with week-level submit/approve/reject and individual entry actions.
-- **Banking** — secure, read-only Starling Bank synchronisation with duplicate
-  detection, automatic categorisation and reconciliation. Categories resolve
+  For a monthly employer, choose **Move week to next pay month** or the calendar
+  button on one entry. Check the months before confirming. With a cutoff of
+  the 15th, work on 15 December moves from December to January, while work on
+  16 December moves from January to February. Dates worked and rates stay put.
+  Rejected and previously moved entries are skipped. Use **Undo week move** or
+  the individual undo button to restore the usual allocation. Only approved
+  hours affect pay. Protected payroll blocks the whole move.
+- **Banking** — read-only sync with Starling or a [UK bank or credit card via Open Banking](docs/SECURITY.md#another-uk-bank-optional). Duplicate
+  detection, automatic categorisation and reconciliation share a common pipeline. Categories resolve
   automatically: matched bills inherit their commitment's category, the
   household-owned bank-category map auto-applies, and payee rules learn from
   every confirmed correction. Settings shows whether automatic sync is enabled
@@ -77,6 +94,7 @@ tax corrections, loan attribution, and seasonal actual versus committed budgets.
   The app is fully functional without it.
 - **Household contributions** — configurable transfer rules between personal,
   joint and bills accounts, with outstanding-transfer detection.
+  Under **Upcoming → Transfers**, schedule a fixed transfer from a main account to its bills space. Choose both accounts, an amount, frequency and first date to include both legs in their forecasts.
   Expected payments count live eligible payment amounts and retain their matches
   through financially equivalent corrections; void entries cannot mark them paid.
 - **Bills account funding** — open Shared, select a bills account, and enter a
@@ -112,7 +130,7 @@ With the Family Finance integration, Energy automatically links a single Home As
 | Database | SQLite (persistent volume, WAL mode) |
 | Hosting | Home Assistant OS app (ingress) |
 | HA integration | Custom integration (sensors + services) |
-| Banking | Starling Bank API (read-only) |
+| Banking | Direct Starling, verified TrueLayer UK products, existing Enable Banking sessions and statement imports. [Choose a connection](docs/SECURITY.md#another-uk-bank-optional) |
 | CI/CD | GitHub Actions |
 
 Full rationale and trade-offs are documented in

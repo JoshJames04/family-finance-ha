@@ -6,7 +6,7 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { undoToast } from "../lib/toast";
-import { Clock, Pencil, Plus, Trash2 } from "lucide-react";
+import { CalendarArrowUp, Undo2, Clock, Pencil, Plus, Trash2 } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import { groupOvertimeWeeks, type OvertimeWeek } from "../lib/overtimeWeeks";
 import { useApi } from "../api/useApi";
@@ -22,7 +22,7 @@ import { Field, Input, Select } from "../components/Field";
 import { PageHeader } from "../components/Display";
 import { Skeleton } from "../components/Feedback";
 import {
-  formatMultiplier, formatPence, formatSmartDate, toISODate, formatDayMonthYear as weekDate,
+  formatMonthShort, formatMultiplier, formatPence, formatSmartDate, toISODate, formatDayMonthYear as weekDate,
 } from "../lib/format";
 
 type Employment = components["schemas"]["EmploymentOut"];
@@ -122,6 +122,7 @@ function EntryList({ employment, onEdit, onChanged }: {
       { path: { emp_id: employment.id } }),
     true, [employment.id]);
   const weeks = groupOvertimeWeeks(entries.data ?? []);
+  const [move, setMove] = useState<Move | null>(null);
   const [confirmation, setConfirmation] = useState<{ week: OvertimeWeek; action: WeekAction } | null>(null);
 
   const act = (e: Entry, action: string, label: string) =>
@@ -167,6 +168,15 @@ function EntryList({ employment, onEdit, onChanged }: {
                 {label} week
               </Button>
             ))}
+            {[false, true].map(undo => {
+              const rows = toMove(week, undo);
+              if (!rows.length || rows.some(e => !e.normal_month || (!undo && !e.next_month))) return null;
+              return <Button key={String(undo)} size="sm" className="min-h-11"
+                onClick={() => setMove({ rows, week, undo })}>
+                {undo ? <Undo2 /> : <CalendarArrowUp />}
+                {undo ? "Undo week move" : "Move week to next pay month"}
+              </Button>;
+            })}
           </div>}>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-border px-4 py-3">
           <dl className="flex items-center gap-5 text-[13px]">
@@ -201,6 +211,7 @@ function EntryList({ employment, onEdit, onChanged }: {
               <tr key={e.id} className="border-b border-border last:border-0">
                 <td className="px-4 py-2.5 font-medium">
                   {formatSmartDate(e.work_date)}
+                  {e.deferred_to && <span className="block text-xs text-accent">Moved to {monthLabel(e.deferred_to)} pay</span>}
                   {e.notes && !e.notes.startsWith("{") && (
                     <span className="block text-[11.5px] font-normal text-fg-subtle">{e.notes}</span>
                   )}
@@ -217,6 +228,14 @@ function EntryList({ employment, onEdit, onChanged }: {
                 <td className="px-3"><Badge tone={STATUS_TONE[e.status]}>{e.status}</Badge></td>
                 <td className="pr-4">
                   <div className="flex items-center justify-end gap-0.5">
+                    {e.normal_month && (e.deferred_to || (e.next_month && e.status !== "rejected")) && (
+                      <Button variant="ghost" size="icon-sm" className="min-h-11 min-w-11"
+                        title={e.deferred_to ? "Undo pay month move" : "Move to next pay month"}
+                        aria-label={(e.deferred_to ? "Restore original pay month for " : "Move to next pay month for ") + weekDate(e.work_date)}
+                        onClick={() => setMove({ rows: [e], undo: !!e.deferred_to })}>
+                        {e.deferred_to ? <Undo2 /> : <CalendarArrowUp />}
+                      </Button>
+                    )}
                     <Button variant="ghost" size="icon-sm"
                       className="min-h-11 min-w-11"
                       aria-label={`Edit entry from ${formatSmartDate(e.work_date)}`}
@@ -248,6 +267,7 @@ function EntryList({ employment, onEdit, onChanged }: {
                       </Button>
                     )}
                     <Button variant="ghost" size="icon-sm"
+                      disabled={!!e.deferred_to} title={e.deferred_to ? "Undo the move before deleting" : undefined}
                       className="min-h-11 min-w-11"
                       aria-label={`Delete entry from ${formatSmartDate(e.work_date)}`}
                       onClick={() => remove(e)}>
@@ -262,12 +282,78 @@ function EntryList({ employment, onEdit, onChanged }: {
         </div>
         </Panel>
       ))}
+      {move && <PayMonthDialog move={move} employment={employment}
+        onClose={() => setMove(null)} onChanged={onChanged} />}
       {confirmation && <WeekConfirmation key={`${confirmation.week.start}:${confirmation.action}`}
         employmentId={employment.id} week={confirmation.week} action={confirmation.action}
         onClose={() => setConfirmation(null)} onChanged={onChanged} />}
     </div>}
     </DataView>
   );
+}
+
+type Move = { rows: Entry[]; week?: OvertimeWeek; undo: boolean };
+
+function monthLabel(value: string | null | undefined) {
+  return value ? formatMonthShort(value.slice(0, 7) + "-15") + " " + value.slice(0, 4) : "";
+}
+
+function toMove(week: OvertimeWeek, undo: boolean) {
+  return week.entries.filter(e => undo ? !!e.deferred_to : !e.deferred_to && e.status !== "rejected");
+}
+
+function PayMonthDialog({ move, employment, onClose, onChanged }: {
+  move: Move; employment: Employment; onClose: () => void; onChanged: () => void;
+}) {
+  const { rows, week, undo } = move;
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const busy = useRef(false);
+  const confirm = async () => {
+    if (busy.current || !employment.payday_rule) return;
+    busy.current = true;
+    setSaving(true);
+    try {
+      await api.post("/api/v1/employments/{emp_id}/overtime-pay-month", {
+        path: { emp_id: employment.id },
+        body: { week_start: week?.start ?? null, undo, payday_rule: employment.payday_rule,
+          entries: rows.map(({ id, revision }) => ({ id, revision })) },
+      });
+      toast.success(undo ? "Original pay month restored" : "Overtime moved to the next pay month");
+      onClose();
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not move overtime.");
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  };
+  const total = rows.reduce((sum, e) => sum + e.pay_pence, 0);
+  return <Dialog open onOpenChange={open => { if (!open && !busy.current) onClose(); }}
+    title={undo ? "Restore original pay month" : "Move to next pay month"}
+    description={week ? `Week ${week.number}, ${week.year} · ${employment.employer}` : employment.employer}
+    footer={<div className="flex flex-wrap justify-end gap-2">
+      <Button disabled={saving} onClick={onClose}>Cancel</Button>
+      {error ? <Button onClick={() => { onClose(); onChanged(); }}>Refresh overtime</Button>
+        : <Button variant="primary" disabled={saving} onClick={() => void confirm()}>
+          {saving ? "Saving…" : undo ? "Restore pay month" : "Confirm move"}
+        </Button>}
+    </div>}>
+    <p className="text-sm font-medium">{rows.length} {rows.length === 1 ? "entry" : "entries"} · <Money pence={total} /> gross</p>
+    <ul className="my-3 divide-y divide-border text-sm">
+      {rows.map(e => <li className="flex flex-wrap items-center justify-between gap-x-3 py-2" key={e.id}>
+        <span>{weekDate(e.work_date)} · {e.hours}h</span>
+        <span className="font-medium">{monthLabel(undo ? e.deferred_to : e.normal_month)} → {monthLabel(undo ? e.normal_month : e.next_month)}</span>
+      </li>)}
+    </ul>
+    <p className="text-[13px] text-fg-muted">Work dates, rates and approval status stay the same.
+      Only approved hours count towards pay. Each date follows the employer’s cutoff.</p>
+    {week && rows.length < week.entries.length && <p className="mt-2 text-[13px] text-fg-muted">
+      {undo ? "Only previously moved entries are shown." : "Rejected and already moved entries are excluded."}
+    </p>}
+    {error && <p role="alert" className="mt-3 text-sm text-negative">{error}</p>}
+  </Dialog>;
 }
 
 function WeekConfirmation({ employmentId, week, action, onClose, onChanged }: {

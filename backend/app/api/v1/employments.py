@@ -19,6 +19,7 @@ from app.api.deps import ActorDep, HouseholdDep, ProfileDep, SessionDep
 from app.api.payroll_scope import authorize_employment
 from app.domain import (
     bonuses,
+    overtime_month,
     pay_calendar,
     paydays,
     payroll_automation,
@@ -1056,6 +1057,34 @@ def delete_delivery(
     )
 
 
+def _overtime_out(row: OvertimeEntry) -> schemas.OvertimeOut:
+    data = schemas.OvertimeOut.model_validate(row)
+    data.normal_month, data.next_month = overtime_month.months(row.employment, row.work_date)
+    return data
+
+
+@router.post("/{emp_id}/overtime-pay-month")
+def move_overtime(
+    emp_id: int, body: schemas.OvertimeMoveIn, household: HouseholdDep,
+    session: SessionDep, actor: ActorDep,
+) -> list[schemas.OvertimeOut]:
+    employer = _get(session, household.id, emp_id)
+    with session.begin_nested():
+        moved = overtime_month.move(
+            session, employer, revisions={item.id: item.revision for item in body.entries},
+            week_start=body.week_start, payday_rule=body.payday_rule, undo=body.undo,
+        )
+        for row in moved:
+            emit(
+                session, household.id, actor,
+                "restore_pay_month" if body.undo else "defer_pay_month",
+                "overtime_entry", row.id,
+                {"employment_id": emp_id,
+                 "deferred_to": str(row.deferred_to) if row.deferred_to else None},
+            )
+        return [_overtime_out(row) for row in moved]
+
+
 @router.get("/{emp_id}/overtime-entries", response_model=list[schemas.OvertimeOut])
 def list_overtime(
     emp_id: int,
@@ -1068,7 +1097,7 @@ def list_overtime(
     if status is not None:
         stmt = stmt.where(OvertimeEntry.status == status)
     rows = session.execute(stmt.order_by(OvertimeEntry.work_date)).scalars().all()
-    return [schemas.OvertimeOut.model_validate(r) for r in rows]
+    return [_overtime_out(r) for r in rows]
 
 
 @router.post("/{emp_id}/overtime-entries", response_model=schemas.OvertimeOut, status_code=201)
@@ -1105,7 +1134,7 @@ def create_overtime(
         },
     )
     payroll_automation.refresh(session, _get(session, household.id, emp_id))
-    return schemas.OvertimeOut.model_validate(o)
+    return _overtime_out(o)
 
 
 @router.post(
@@ -1188,7 +1217,7 @@ def overtime_transition(
         {"employment_id": emp_id, "status": o.status.value},
     )
     payroll_automation.refresh(session, _get(session, household.id, emp_id))
-    return schemas.OvertimeOut.model_validate(o)
+    return _overtime_out(o)
 
 
 @router.patch("/{emp_id}/overtime-entries/{entry_id}", response_model=schemas.OvertimeOut)
@@ -1224,7 +1253,7 @@ def patch_overtime(
         {"employment_id": emp_id, "fields": sorted(changed.keys())},
     )
     payroll_automation.refresh(session, _get(session, household.id, emp_id))
-    return schemas.OvertimeOut.model_validate(o)
+    return _overtime_out(o)
 
 
 @router.delete("/{emp_id}/overtime-entries/{entry_id}", status_code=204)

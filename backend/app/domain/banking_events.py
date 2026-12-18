@@ -26,11 +26,12 @@ def balance_changed(session: Session, mapping: BankAccountMapping,
             or previous == mapping.balance_pence):
         return
     account = session.get(Account, mapping.account_id)
-    if account is None:
+    connection = session.get(BankConnection, mapping.connection_id)
+    if account is None or connection is None:
         return
     outbox.emit(session, mapping.household_id, "account.balance_changed",
                 entity_kind="account", entity_id=mapping.account_id,
-                payload={"source": "starling", "status": "observed",
+                payload={"source": connection.provider.value, "status": "observed",
                          "old_balance_pence": previous, "balance_pence": mapping.balance_pence,
                          "_scope_owner_profile_id": account.owner_profile_id})
 

@@ -21,7 +21,7 @@ from cryptography.exceptions import InvalidTag
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.domain import appconfig, banking_events, vault
+from app.domain import appconfig, banking_events, discovery, vault
 from app.domain import sync as syncdom
 from app.domain.vault import Keyring, VaultError
 from app.persistence.models import (
@@ -112,6 +112,11 @@ def connect(session: Session, household_id: int,
         conn.vault_ref = vault_ref(provider, conn.id)
     vault.store(session, household_id, conn.vault_ref,
                 token.encode(), ring)
+    if existing is not None and conn.status in (ConnStatus.revoked, ConnStatus.pending):
+        for mapping in session.scalars(select(BankAccountMapping).where(
+                BankAccountMapping.connection_id == conn.id,
+                BankAccountMapping.status == MappingStatus.linked)):
+            discovery.recheck_mapping(session, conn, mapping)
     conn.status = ConnStatus.connected
     conn.scopes = " ".join(sorted(info.scopes))
     conn.label = label or info.label or conn.label
@@ -155,7 +160,8 @@ def record_api_error(session: Session, conn: BankConnection,
                 BankAccountMapping.status == MappingStatus.linked,
                 BankAccountMapping.account_id.is_not(None))):
             assert mapping.account_id is not None
-            cursor = syncdom.cursor_for(session, mapping.account_id, TransactionSource.starling)
+            cursor = syncdom.cursor_for(
+                session, mapping.account_id, TransactionSource(conn.provider.value))
             cursor.status = SyncStatus.failed
             cursor.error = conn.last_error
             cursor.retry_at = retry_at
@@ -183,7 +189,7 @@ def connection_retry_at(session: Session, conn: BankConnection,
             BankAccountMapping, BankAccountMapping.account_id == SyncCursor.account_id).where(
                 BankAccountMapping.connection_id == conn.id,
                 BankAccountMapping.status == MappingStatus.linked,
-                SyncCursor.source == TransactionSource.starling,
+                SyncCursor.source == TransactionSource(conn.provider.value),
                 SyncCursor.retry_at > now))
         if legacy is not None:
             candidates.append(legacy)

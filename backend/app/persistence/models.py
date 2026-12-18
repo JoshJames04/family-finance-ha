@@ -194,6 +194,8 @@ class TransactionStatus(enum.StrEnum):
 class TransactionSource(enum.StrEnum):
     manual = "manual"
     starling = "starling"
+    enable_banking = "enable_banking"
+    truelayer = "truelayer"
     excel_import = "excel_import"
     file_import = "file_import"
     system = "system"
@@ -212,8 +214,8 @@ class Transaction(TimestampMixin, Base):
             "status IN ('pending','cleared','reconciled','void')",
             name="ck_transaction_status"),
         CheckConstraint(
-            "source IN ('manual','starling','excel_import','file_import',"
-            "'system','manual_verification')",
+            "source IN ('manual','starling','enable_banking','truelayer','excel_import',"
+            "'file_import','system','manual_verification')",
             name="ck_transaction_source"),
     )
 
@@ -776,6 +778,7 @@ class OvertimeEntry(TimestampMixin, Base):
     draft→approved cycle."""
 
     __tablename__ = "overtime_entry"
+    deferred_to: Mapped[date_t | None] = mapped_column(Date, nullable=True)
     __table_args__ = (
         CheckConstraint("hours > 0", name="ck_overtime_hours_pos"),
         CheckConstraint("multiplier_bps > 0",
@@ -804,6 +807,7 @@ class OvertimeEntry(TimestampMixin, Base):
     def revision(self) -> str:
         """Content/status snapshot, stable across ORM numeric representations."""
         content = [self.id, self.employment_id, self.work_date.isoformat(),
+                   self.deferred_to.isoformat() if self.deferred_to else None,
                    str(Decimal(str(self.hours)).quantize(Decimal("0.01"))),
                    self.multiplier_bps, self.day_type.value, self.status.value,
                    self.hourly_rate_pence, self.notes,
@@ -1646,6 +1650,7 @@ class ScenarioOp(Base):
     __tablename__ = "scenario_op"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    options: Mapped[dict[str, object] | None] = mapped_column(JSON(none_as_null=True))
     scenario_id: Mapped[int] = mapped_column(
         ForeignKey("scenario.id", ondelete="CASCADE"),
         nullable=False, index=True)
@@ -2079,6 +2084,8 @@ class VaultEntry(TimestampMixin, Base):
 
 class BankProvider(enum.StrEnum):
     starling = "starling"
+    enable_banking = "enable_banking"
+    truelayer = "truelayer"
 
 
 class ConnStatus(enum.StrEnum):
@@ -2105,6 +2112,7 @@ class BankConnection(TimestampMixin, Base):
         ForeignKey("household.id"), nullable=False, index=True)
     provider: Mapped[BankProvider] = mapped_column(
         Enum(BankProvider), nullable=False)
+    bank_route: Mapped[str | None] = mapped_column(String(128), nullable=True)
     vault_ref: Mapped[str] = mapped_column(
         String(128), nullable=False)
     label: Mapped[str | None] = mapped_column(

@@ -233,6 +233,11 @@ rechecks current grants, account ownership and employment dates on each read.
 Continuously owning members retain their own historical events when changing pay
 destinations; service reads remain bounded by both original and current scope.
 
+Only the payroll owner may change overtime pay months. The server rechecks
+the employer calendar, entry revisions and full eligible week before saving.
+Payroll backed by payslips, actuals, matched income, overrides or corrections
+blocks a move. Each changed entry has an audit event.
+
 Human payroll mutations are owner-only even for administrators. The shared payroll
 authorization dependency covers salary, overtime, runs and payslip routes; creation
 and bulk year preparation enforce the same owner restriction. Existing shared-
@@ -271,3 +276,150 @@ by moving a fixed recurring rule to a shared bills account or extending a
 fixed one-off into a standing top-up. Use the Shared approval flow for changes
 to fixed standing amounts. Percentage and budget-linked rules retain their
 normal editing flow.
+
+## Another UK bank (optional)
+
+Starling direct, manual accounts and statement imports work without an Open
+Banking subscription. Choose **Banking → Choose a bank** (or **Connect another**)
+and search by name. **Import a statement** goes straight to the import preview.
+[Starling](https://developer.starlingbank.com/faq) supports personal tokens.
+[Monzo](https://docs.monzo.com/) explicitly restricts its developer API to
+personal use and says it is unsuitable for public apps. The picker recommends
+direct Starling for your own account, then a verified Open Banking product,
+then statement import if sync is unavailable. You can also use an existing
+read-only Enable Banking session. Renewals stay on their original provider
+and product. Importing statements does not renew consent.
+
+[Wise personal tokens](https://docs.wise.com/guides/developer/auth-and-security/personal-api-token)
+cannot retrieve UK statements, and the [Revolut Business API](https://developer.revolut.com/docs/guides/manage-accounts/get-started/sign-up-for-revolut-business-account)
+does not cover personal accounts. Search for [Halifax](https://support.truelayer.com/hc/en-us/articles/50052854886673-Halifax-is-Migrating-to-Lloyds-What-This-Means-for-Your-Integration)
+to find Lloyds for new connections. Banks outside the configured provider’s
+coverage stay searchable for imports. No bank credentials are needed to import.
+
+### Bank and credit card directory
+
+The bundled directory is a snapshot of the [TrueLayer UK provider list](https://auth.truelayer.com/api/providers?country=uk).
+It includes 34 UK options, counting personal and business variants separately.
+The snapshot lets you browse without sending requests to a third party. A listing
+does not guarantee live access. With setup complete, the app checks the
+[provider directory](https://docs.truelayer.com/reference/getproviders) for the configured
+client on opening the picker and again before authorisation. The client ID goes to
+TrueLayer, never your search text or household details. Only UK Open Banking
+products supporting balances, transactions and offline access are offered.
+
+1. An administrator needs a dedicated **TrueLayer Data API v1** app with production
+   access to the desired providers. Check eligibility, prices and approval with
+   TrueLayer first. Family Finance does not provision access, supply keys or
+   enrol you. Use only a data-only client without payment permissions.
+2. In [Console](https://console.truelayer.com/) register
+   `https://console.truelayer.com/redirect-page`. This manual hand-off uses
+   [TrueLayer's console redirect](https://docs.truelayer.com/docs/generate-an-auth-link)
+   intended for testing. It requires an app permitted to use it. This is a
+   self-hosted preview, not a hosted production callback service. Use a trusted
+   private browser over HTTPS. Never register a Home Assistant ingress URL.
+3. Select **Open Banking setup** in the picker. Save the app ID and secret
+   once. This checks the enabled directory. The secret is checked when you
+   finish a connection. Replacing the app affects new links and renewals.
+4. Choose the bank and select bank accounts or credit cards. Follow **Continue**
+   to authorise with the bank. Paste the complete final TrueLayer address into
+   the masked field within ten minutes. Treat the address as a secret. Clear
+   clipboard and browsing history afterwards. Do not share it or enter a PIN,
+   bank password or security code into Family Finance.
+5. Link the discovered GBP accounts carefully, then sync. The app reads booked
+   transactions and balance snapshots. Verify opening balances separately.
+   [Credit card debt and purchases](https://docs.truelayer.com/docs/account-and-card-data)
+   count as negative amounts. For cards without a stable reference, the adapter
+   counts matching amounts, times and descriptions within a day. Check Review
+   if a bank changes a description or timestamp. Never connect the same real
+   account through two providers.
+
+The backend binds a one-time consent to the administrator, app, bank and product.
+It exchanges codes and refresh tokens only at the fixed TrueLayer HTTPS token
+endpoint. Data requests are read-only GETs. Redirects are refused. The client
+secret and refresh token are encrypted in the local vault. New consent may be
+required by the bank. Use **Renew access** on the same connection, then confirm
+any new account mappings. Disconnect removes the local connection credential,
+not the shared application settings. Revoke access with the bank too. Migration
+0086 records the selected product and extends transaction provenance. Back up
+before upgrading. Downgrade is blocked if it would lose TrueLayer history.
+
+#### What we checked for 1.7.0
+
+On 18 December 2026 we compared each bank ID, name, product and requested
+permission with the public TrueLayer UK directory. All 59 combinations across
+34 entries matched. The rows below describe advertised permissions. They
+cannot establish whether a particular customer can sign in or sync.
+
+| Advertised products | UK directory entries |
+| --- | --- |
+| Bank accounts only (4) | Danske Bank, Mettle Bank, Wise, Zempler (formerly Cashplus) |
+| Credit cards only (5) | American Express, Barclaycard, Capital One, M&S Bank, MBNA |
+| Both (25) | Bank of Scotland, Bank of Scotland Business, Barclays, Barclays Business, first direct, HSBC, HSBC Business, Lloyds, Lloyds Business, Monzo, Nationwide, NatWest, NatWest Bankline, Revolut, Royal Bank of Scotland, Royal Bank of Scotland Bankline, Santander Business, Santander Personal, Starling, Tesco Bank, Tide, TSB, Ulster Bank, Ulster Bankline, Virgin Money Credit Card |
+
+Only customers with eligible accounts can confirm the complete journey for
+each bank. We used simulated responses. No individual bank has been verified
+end to end through the new TrueLayer connector. The existing direct Starling
+connection is separate.
+
+TrueLayer says [stable transaction IDs are optional](https://support.truelayer.com/hc/en-us/articles/8338166637201-What-is-normalised-provider-transaction-id).
+If a bank account booking lacks one, the sync stops to avoid duplicate entries.
+Use statement import if needed. Credit cards use the fallback described above
+when possible, so check repeated purchases and refunds carefully.
+
+To help verify your bank, check sign-in, the correct GBP account, the booked
+balance and a few completed transactions. Sync again and check for duplicates.
+When you renew consent, confirm the account mapping and check the same entries
+again. In a bug report include the bank name, product, app version and failing
+step. Omit financial details, screenshots, credentials and consent links.
+
+### Existing Enable Banking sessions
+
+For households with a pre-authorised session, use [Enable Banking](https://enablebanking.com/open-banking-apis).
+A single adapter covers multiple institutions where the bank offers the necessary
+data. Check your bank, account type and [access terms](https://enablebanking.com/terms/)
+before proceeding. Limited linked-account access has restrictions. Broader use can
+require a commercial agreement and [monthly charges](https://enablebanking.com/docs/faq).
+Family Finance does not sign you up, supply credentials or buy a plan.
+
+1. In your own [provider application](https://enablebanking.com/docs/api/control-panel/),
+   enable **only account information (AIS)**. Keep the RSA private key safe.
+   Use a dedicated application for this household. Do not use a key shared with other services.
+2. Complete the provider's [bank authorisation and session creation](https://enablebanking.com/docs/api/reference/)
+   outside Family Finance. Choose a UK bank and grant read access to the intended
+   accounts. You need the application ID, the authorised session ID and your
+   unencrypted RSA PEM file (2048 to 4096 bits). The session ID differs from
+   the temporary consent code. This is an advanced integration for users with
+   API access. There is no in-app bank sign-in or credentials broker.
+3. On a trusted HTTPS connection, open **Banking**, open the bank picker and select
+   **Already have an Enable Banking session?**. Enter the IDs and select the PEM file. Check each
+   proposed GBP account before creating or linking it. Link only one active feed
+   to an account. Use a clear label for each connection.
+4. Run **Sync now** and check the balances and history. A booked balance
+   can lag the transactions. The adapter displays it separately, with the
+   reporting date when known. It never adjusts your opening ledger balance.
+   New accounts start at zero. Verify the opening in **Accounts** after syncing. Only booked GBP transactions
+   with stable entry references and a booking date are accepted. Incomplete
+   results fail the feed without advancing the cursor. Check **Review** for possible
+   overlaps with imports or manual entries. Scheduled sync honours provider retry
+   windows. A bank that lacks these fields or booked balances may be unsuitable.
+   Check provider limits before choosing a short refresh interval.
+5. For renewal, authorise a fresh session outside the app, use **Replace token**
+   on the same connection and discover accounts again. Check for new proposals
+   if the bank changes its account identifiers. **Disconnect** removes local
+   credentials and stops future sync while preserving ledger history. Revoke
+   consent at the bank or provider separately. Rotate the application key
+   there too if it has been exposed.
+
+### Handling credentials and upgrades
+
+The local vault encrypts the credentials as a single secret. Protect the host,
+vault key, provider key and backups. The backend signs short-lived requests
+locally. Only HTTPS GET requests to the fixed Enable Banking API host are used
+by this adapter. Redirects are rejected. An inactive application, payment-enabled
+application or expired consent fails validation. No application private key goes
+to the provider. No real credentials should be shared in support reports.
+
+Back up before upgrading. Migration 0085 widens the transaction source constraint.
+Downgrade refuses to discard or relabel connector history. If this provider has
+been used, restore a pre-upgrade backup in isolation and account for newer activity
+before rolling back.

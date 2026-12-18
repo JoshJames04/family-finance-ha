@@ -58,7 +58,8 @@ class Projection:
 
 def _movement_rows(session: Session, account_id: int, start: date,
                    end: date, *, payday_only: bool = False,
-                   include_ids: tuple[int, ...] = ()) -> list[tuple[int, date, int]]:
+                   include_ids: tuple[int, ...] = (),
+                   include_zero: bool = False) -> list[tuple[int, date, int]]:
     """Outstanding movements in (start, end] as (id, date, signed pence)
     rows — the level scenario ops need to address individual items."""
     window = and_(ExpectedMovement.expected_date > start, ExpectedMovement.expected_date <= end)
@@ -79,7 +80,9 @@ def _movement_rows(session: Session, account_id: int, start: date,
         totals = matched_totals(session, [movement.id for movement in movements])
         for movement in movements:
             remaining = max(0, abs(movement.amount_pence) - totals[movement.id])
-            if remaining:
+            # Scenarios can replace a scheduled zero with a positive salary.
+            # Never resurrect settled nonzero amounts.
+            if remaining or (include_zero and movement.amount_pence == 0):
                 rows.append((movement.id, movement.expected_date,
                              remaining if movement.amount_pence > 0 else -remaining))
     return rows

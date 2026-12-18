@@ -27,8 +27,6 @@ from app.persistence.models import (
     Employment,
     NotificationKind,
     NotificationRule,
-    OvertimeEntry,
-    OvertimeStatus,
     PayrollRun,
     Payslip,
     PayslipStatus,
@@ -318,18 +316,13 @@ def review_payslip(
             raise HTTPException(422, "overtime line ids must be unique")
     if "components" in body.model_fields_set:
         extracted["components"] = body.components or {}
-    candidates = session.scalars(
-        select(OvertimeEntry).where(
-            OvertimeEntry.employment_id == emp_id,
-            OvertimeEntry.status == OvertimeStatus.approved,
-            OvertimeEntry.work_date >= run.period_start,
-            OvertimeEntry.work_date <= run.period_end,
-        )
-    ).all()
+    candidates = overtime_domain.approved_entries(
+        session, emp_id, run.period_start, run.period_end
+    )
     candidate_values = [
         Candidate(
             entry.id,
-            entry.work_date,
+            entry.deferred_to or entry.work_date,
             Decimal(str(entry.hours)),
             entry.hourly_rate_pence,
             entry.multiplier_bps,
@@ -408,14 +401,10 @@ def review_payslip(
                     int(mapping["multiplier_bps"]),
                 )
             )
-    deferred = session.scalars(
-        select(OvertimeEntry).where(
-            OvertimeEntry.employment_id == emp_id,
-            OvertimeEntry.status == OvertimeStatus.approved,
-            OvertimeEntry.work_date > run.period_end,
-            OvertimeEntry.work_date <= run.period_end + timedelta(days=45),
-        )
-    ).all()
+    deferred = overtime_domain.approved_entries(
+        session, emp_id, run.period_end + timedelta(days=1), run.period_end + timedelta(days=45)
+    )
+    extracted.pop("deferred_overtime", None)
     if deferred:
         extracted["deferred_overtime"] = [
             {"entry_id": entry.id, "work_date": entry.work_date.isoformat()} for entry in deferred

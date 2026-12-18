@@ -32,7 +32,10 @@ def install_error_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(RequestValidationError)
-    async def validation_exc(_: Request, exc: RequestValidationError) -> JSONResponse:
+    async def validation_exc(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # Validation errors can include the entire submitted body, including bank secrets.
+        if "/banking/" in request.url.path:
+            return problem(422, "Validation failed", detail="Check the bank connection details")
         return problem(
             422,
             "Validation failed",
