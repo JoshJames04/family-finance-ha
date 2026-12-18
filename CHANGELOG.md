@@ -13,6 +13,9 @@ release pipeline (multi-arch GHCR image + GitHub release).
 
 ### Added
 
+- Move one overtime entry or a Monday–Sunday sheet to the next pay month
+  and undo the change from Overtime (#695). Original work dates, pay rates
+  and approvals stay intact. Approved changes update the affected forecasts.
 - The bank picker recommends direct Starling, verified Open Banking products
   or a statement import depending on availability. Search Halifax for Lloyds.
   Monzo uses Open Banking because its developer API excludes public apps.

@@ -934,6 +934,9 @@ class OvertimeOut(BaseModel):
     pay_pence: int
     notes: str | None
     revision: str
+    deferred_to: date_t | None = None
+    normal_month: date_t | None = None
+    next_month: date_t | None = None
 
 
 class OvertimeWeekEntryIn(BaseModel):
@@ -950,6 +953,12 @@ class OvertimeWeekIn(BaseModel):
         if len({entry.id for entry in entries}) != len(entries):
             raise ValueError("overtime entry IDs must be unique")
         return entries
+
+
+class OvertimeMoveIn(OvertimeWeekIn):
+    week_start: date_t | None = None
+    undo: bool = False
+    payday_rule: str = Field(max_length=400)
 
 
 class OvertimeWeekOut(BaseModel):

@@ -15,7 +15,7 @@ from decimal import Decimal
 from types import EllipsisType
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, object_session
 
 from app.domain import outbox
@@ -229,6 +229,8 @@ def update_entry(
     day type re-defaults the multiplier unless one is pinned.
     Editing a non-draft reverts it to draft so it re-enters the
     approval flow — approved figures stay stable until edited."""
+    if entry.deferred_to and work_date is not None and work_date != entry.work_date:
+        raise PayrollError("Undo the pay month move before changing the work date.")
     if entry.status is OvertimeStatus.approved:
         invalidate_forecasts(entry)
     if hours is not None:
@@ -267,6 +269,8 @@ def delete_entry(session: Session, entry: OvertimeEntry) -> None:
     only removes it from future totals, never rewrites history."""
     if entry.status is OvertimeStatus.approved:
         invalidate_forecasts(entry)
+    if entry.deferred_to:
+        raise PayrollError("Undo the pay month move before deleting the entry.")
     session.delete(entry)
     session.flush()
 
@@ -280,8 +284,7 @@ def approved_entries(
         select(OvertimeEntry).where(
             OvertimeEntry.employment_id == employment_id,
             OvertimeEntry.status == OvertimeStatus.approved,
-            OvertimeEntry.work_date >= start,
-            OvertimeEntry.work_date <= end)
+            func.coalesce(OvertimeEntry.deferred_to, OvertimeEntry.work_date).between(start, end))
         .order_by(OvertimeEntry.work_date, OvertimeEntry.id)
     ))
 

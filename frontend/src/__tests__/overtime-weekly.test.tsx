@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { Overtime } from "../pages/Overtime";
 
-const EMP = { id: 1, household_id: 1, profile_id: 1, employer: "Weekly proof",
+const EMP = { id: 1, household_id: 1, profile_id: 1, employer: "Weekly proof", payday_rule: '{"cutoff_day":15,"pay_rule":{"kind":"fixed_day","day":28}}',
   jurisdiction: "england_wales", contracted_hours: "37.50", overtime_multipliers: "{}" };
 const row = (id: number, status = "draft", date = "2026-11-02") => ({
   id, employment_id: 1, work_date: date, hours: "1.25", multiplier_bps: 15000,
@@ -34,6 +34,9 @@ function stub(initial: Row[], failStatus = 0, beforeWrite?: () => Promise<void>)
       return Response.json({ week_start: "2026-11-02", week_end: "2026-11-08", action,
         updated_count: payload.entries.length });
     }
+    if (method === "POST" && url.includes("/overtime-pay-month")) {
+      return failStatus ? Response.json({ detail: "Refresh" }, { status: failStatus }) : Response.json(rows);
+    }
     if (method === "PATCH") {
       const id = Number(url.split("/").at(-1));
       rows = rows.map(r => r.id === id ? { ...r, ...payload, status: "draft" } : r);
@@ -52,6 +55,39 @@ const writes = (calls: Call[]) => calls.filter(c => c.method === "POST");
 
 describe("weekly overtime workflow", () => {
   afterEach(cleanup);
+
+  it("confirms each pay month separately, skips rejected and previously moved hours", async () => {
+    const a = { ...row(1, "approved", "2026-12-15"), normal_month: "2026-12-01", next_month: "2027-01-01" };
+    const b = { ...row(2, "draft", "2026-12-16"), normal_month: "2027-01-01", next_month: "2027-02-01" };
+    const { calls } = stub([a, b, { ...b, id: 3, status: "rejected" }, { ...a, id: 4, deferred_to: "2027-01-01" } as Row]);
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: "Move week to next pay month" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("Dec 2026 → Jan 2027")).toBeTruthy();
+    expect(dialog.getByText("Jan 2027 → Feb 2027")).toBeTruthy();
+    expect(writes(calls)).toHaveLength(0);
+    await user.click(dialog.getByText("Confirm move"));
+    await waitFor(() => expect(writes(calls)).toHaveLength(1));
+    expect(writes(calls)[0]!.url).toContain("/employments/1/overtime-pay-month");
+    expect(writes(calls)[0]!.body).toEqual({ undo: false, week_start: "2026-12-14",
+      payday_rule: EMP.payday_rule, entries: [a,b].map(({ id, revision }) => ({ id, revision })) });
+  });
+
+  it("restores just one entry and asks for a refresh on conflict", async () => {
+    const entry = { ...row(1, "approved"), normal_month: "2026-11-01", deferred_to: "2026-12-01" };
+    const { calls } = stub([entry],409);
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: /Restore original pay month for/ }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("Dec 2026 → Nov 2026")).toBeTruthy();
+    await user.click(dialog.getByText("Restore pay month"));
+    expect(await dialog.findByRole("alert")).toBeTruthy();
+    expect(dialog.getByText("Refresh overtime")).toBeTruthy();
+    expect(writes(calls)[0]!.body).toMatchObject({ week_start: null, undo: true,
+      entries: [{ id: 1, revision: entry.revision }] });
+  });
 
   it("groups historic entries across ISO years without making writes", async () => {
     const { calls } = stub([row(3, "approved", "2026-01-05"), row(2, "submitted", "2026-01-04"),

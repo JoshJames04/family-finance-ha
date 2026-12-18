@@ -1298,6 +1298,23 @@ export interface paths {
         patch: operations["patch_delivery_api_v1_employments__emp_id__deliveries__entry_id__patch"];
         trace?: never;
     };
+    "/api/v1/employments/{emp_id}/overtime-pay-month": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move Overtime */
+        post: operations["move_overtime_api_v1_employments__emp_id__overtime_pay_month_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/employments/{emp_id}/overtime-entries": {
         parameters: {
             query?: never;
@@ -6820,6 +6837,20 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
+        /** OvertimeMoveIn */
+        OvertimeMoveIn: {
+            /** Entries */
+            entries: components["schemas"]["OvertimeWeekEntryIn"][];
+            /** Week Start */
+            week_start?: string | null;
+            /**
+             * Undo
+             * @default false
+             */
+            undo: boolean;
+            /** Payday Rule */
+            payday_rule: string;
+        };
         /** OvertimeOut */
         OvertimeOut: {
             /** Id */
@@ -6845,6 +6876,12 @@ export interface components {
             notes: string | null;
             /** Revision */
             revision: string;
+            /** Deferred To */
+            deferred_to?: string | null;
+            /** Normal Month */
+            normal_month?: string | null;
+            /** Next Month */
+            next_month?: string | null;
         };
         /** OvertimePatch */
         OvertimePatch: {
@@ -12263,6 +12300,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeliveryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    move_overtime_api_v1_employments__emp_id__overtime_pay_month_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
+                "x-actor-id"?: string | null;
+            };
+            path: {
+                emp_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OvertimeMoveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OvertimeOut"][];
                 };
             };
             /** @description Validation Error */

@@ -77,6 +77,13 @@ tax corrections, loan attribution, and seasonal actual versus committed budgets.
   National Insurance, student loans, pension and payslip reconciliation.
   Overtime is grouped into Monday–Sunday weekly sheets, including historical
   entries, with week-level submit/approve/reject and individual entry actions.
+  For a monthly employer, choose **Move week to next pay month** or the calendar
+  button on one entry. Check the months before confirming. With a cutoff of
+  the 15th, work on 15 December moves from December to January, while work on
+  16 December moves from January to February. Dates worked and rates stay put.
+  Rejected and previously moved entries are skipped. Use **Undo week move** or
+  the individual undo button to restore the usual allocation. Only approved
+  hours affect pay. Protected payroll blocks the whole move.
 - **Banking** — read-only sync with Starling or a [UK bank or credit card via Open Banking](docs/SECURITY.md#another-uk-bank-optional). Duplicate
   detection, automatic categorisation and reconciliation share a common pipeline. Categories resolve
   automatically: matched bills inherit their commitment's category, the

@@ -233,6 +233,11 @@ rechecks current grants, account ownership and employment dates on each read.
 Continuously owning members retain their own historical events when changing pay
 destinations; service reads remain bounded by both original and current scope.
 
+Only the payroll owner may change overtime pay months. The server rechecks
+the employer calendar, entry revisions and full eligible week before saving.
+Payroll backed by payslips, actuals, matched income, overrides or corrections
+blocks a move. Each changed entry has an audit event.
+
 Human payroll mutations are owner-only even for administrators. The shared payroll
 authorization dependency covers salary, overtime, runs and payslip routes; creation
 and bulk year preparation enforce the same owner restriction. Existing shared-
