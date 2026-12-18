@@ -168,7 +168,7 @@ python scripts/dev.py seed        # load synthetic fixture data
 cd backend && pip install -e '.[dev]' && pytest
 ```
 
-Frontend CI and production asset builds use Node.js 22.22.2 or later in the 22.x line. Docker Compose frontend development uses Node.js 24.15.0 or later in the 24.x line. These minimums meet jsdom 31 requirements. Keep `@types/node` on the 22.x API line so shared tooling stays within the production build runtime API; update older local Node patches.
+The add-on builds its frontend assets with a pinned Node.js 26 image. CI also tests the frontend on Node.js 22.22.2 or later in the 22.x line. Docker Compose development uses Node.js 24.15.0 or later in the 24.x line. Keep `@types/node` on the 22.x API line for compatibility across all three environments.
 
 Layout: `backend/` (FastAPI), `frontend/` (Vite + React + TS), `addon/` (HA
 app packaging), `custom_components/` (HA integration), `dev/` (HA API stub),

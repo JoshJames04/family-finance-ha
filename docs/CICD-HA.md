@@ -23,9 +23,11 @@ default branch, so routing changes become active after the release reaches
 approved integration/release process. See the
 [Dependabot options reference](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#target-branch-).
 
-Scheduled npm updates keep `@types/node` on the application's Node 22 API line;
-its major upgrades require a deliberate runtime/toolchain change. Patch and
-minor typings updates remain enabled.
+The production Docker build uses a pinned Node 26 image to compile the web
+assets. Only the assets are copied into the Python runtime. Frontend CI
+exercises Node 22 and Compose uses Node 24. Keep `@types/node` on the Node
+22 API line so common tools support the oldest tested environment. Scheduled
+patch and minor typings updates remain enabled.
 
 The app builds with TypeScript 7. Running `npm run gen:api` from frontend
 installs the locked generator in scripts/generator with scripts disabled.
@@ -167,7 +169,7 @@ the Supervisor offers the update. Two deliberate steps between
 Docker action major versions that use Node 24 require Actions Runner
 2.327.1 or later. Image and release jobs use GitHub-hosted
 `ubuntu-latest` runners; this action runtime is separate from the
-application's Node 22 frontend toolchain.
+Node versions used to test and build the frontend.
 
 The PR `image` check builds and smoke-tests native and arm64 images
 without publishing. It exercises QEMU setup and the build/load path,

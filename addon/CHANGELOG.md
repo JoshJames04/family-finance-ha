@@ -4,6 +4,7 @@
 
 ## 1.7.0
 
+- Refresh fonts, icons and frontend build and test dependencies (#696).
 - Preview recurring income or expenses, salary changes for one employer and changes
   to contributions in Scenarios, without modifying real payroll or transfers.
 - Schedule funding between a main account and a bills space from Upcoming.
