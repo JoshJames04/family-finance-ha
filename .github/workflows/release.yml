@@ -161,6 +161,10 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.verify.outputs.ref }}
       - name: GitHub release with generated changelog
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -169,13 +173,18 @@ jobs:
           set -euo pipefail
           tag="v$VERSION"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # Keep the existing notes, including any manual edits, on a retry.
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" \
-              --title "Family Finance $tag" \
-              --generate-notes --verify-tag
+              --title "Family Finance $tag" --verify-tag
           else
+            # Prepend the same version-specific guidance users see in Home Assistant.
+            notes="$(awk -v heading="## $VERSION" '
+              /^## / { if (found) exit; found = ($0 == heading); next }
+              found { print }
+            ' addon/CHANGELOG.md)"
             gh release create "$tag" \
               --repo "$GITHUB_REPOSITORY" \
               --title "Family Finance $tag" \
-              --generate-notes \
+              --generate-notes --notes="$notes" \
               --verify-tag
           fi

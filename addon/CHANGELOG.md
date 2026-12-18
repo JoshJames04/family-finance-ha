@@ -10,6 +10,14 @@
 - Search UK banks and credit cards by name. Connect through a separately
   configured TrueLayer Data app with approved access, or import a statement.
   Starling direct and existing Enable Banking sessions remain available.
+- **UK Open Banking preview (#563).** We checked TrueLayer's published
+  permissions and used simulated bank responses. We haven't tested the new
+  connector with live accounts at each bank. We can't do that without access
+  to those accounts, so we need customers of each bank to verify their setup.
+  Please check sign-in, compare the booked balance and recent transactions
+  with your bank, then sync again and check for duplicates. If something fails,
+  report the bank, product, app version and step. Keep credentials, consent
+  links and financial details private.
 - Upgrade frontend compilation to TypeScript 7 while isolating API generation.
 - Back up before upgrading. Migrations add scenario settings and bank feed
   sources. Downgrading after using the new feed requires a pre-upgrade backup.

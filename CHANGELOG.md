@@ -11,6 +11,17 @@ release pipeline (multi-arch GHCR image + GitHub release).
 
 ## [Unreleased]
 
+### Added
+
+- **UK Open Banking preview (#563).** We checked TrueLayer's published
+  permissions and used simulated bank responses. We haven't tested the new
+  connector with live accounts at each bank. We can't do that without access
+  to those accounts, so we need customers of each bank to verify their setup.
+  Please check sign-in, compare the booked balance and recent transactions
+  with your bank, then sync again and check for duplicates. If something fails,
+  report the bank, product, app version and step. Keep credentials, consent
+  links and financial details private.
+
 ## [1.6.1] - 2026-12-12
 
 ### Fixed

@@ -328,6 +328,35 @@ not the shared application settings. Revoke access with the bank too. Migration
 0086 records the selected product and extends transaction provenance. Back up
 before upgrading. Downgrade is blocked if it would lose TrueLayer history.
 
+#### What we checked for 1.7.0
+
+On 18 December 2026 we compared each bank ID, name, product and requested
+permission with the public TrueLayer UK directory. All 59 combinations across
+34 entries matched. The rows below describe advertised permissions. They
+cannot establish whether a particular customer can sign in or sync.
+
+| Advertised products | UK directory entries |
+| --- | --- |
+| Bank accounts only (4) | Danske Bank, Mettle Bank, Wise, Zempler (formerly Cashplus) |
+| Credit cards only (5) | American Express, Barclaycard, Capital One, M&S Bank, MBNA |
+| Both (25) | Bank of Scotland, Bank of Scotland Business, Barclays, Barclays Business, first direct, HSBC, HSBC Business, Lloyds, Lloyds Business, Monzo, Nationwide, NatWest, NatWest Bankline, Revolut, Royal Bank of Scotland, Royal Bank of Scotland Bankline, Santander Business, Santander Personal, Starling, Tesco Bank, Tide, TSB, Ulster Bank, Ulster Bankline, Virgin Money Credit Card |
+
+Only customers with eligible accounts can confirm the complete journey for
+each bank. We used simulated responses. No individual bank has been verified
+end to end through the new TrueLayer connector. The existing direct Starling
+connection is separate.
+
+TrueLayer says [stable transaction IDs are optional](https://support.truelayer.com/hc/en-us/articles/8338166637201-What-is-normalised-provider-transaction-id).
+If a bank account booking lacks one, the sync stops to avoid duplicate entries.
+Use statement import if needed. Credit cards use the fallback described above
+when possible, so check repeated purchases and refunds carefully.
+
+To help verify your bank, check sign-in, the correct GBP account, the booked
+balance and a few completed transactions. Sync again and check for duplicates.
+When you renew consent, confirm the account mapping and check the same entries
+again. In a bug report include the bank name, product, app version and failing
+step. Omit financial details, screenshots, credentials and consent links.
+
 ### Existing Enable Banking sessions
 
 For households with a pre-authorised session, use [Enable Banking](https://enablebanking.com/open-banking-apis).
