@@ -28,6 +28,8 @@ release pipeline (multi-arch GHCR image + GitHub release).
   the app west of UTC (#710).
 - Build the web bundle without emulating Node when packaging the ARM64
   add-on (#711).
+- Fail release checks on incomplete restore reports and enforce backup integrity
+  and dataset checks even under optimised Python (#712).
 
 ## [1.7.0]
 
