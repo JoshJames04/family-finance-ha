@@ -11,9 +11,19 @@ release pipeline (multi-arch GHCR image + GitHub release).
 
 ## [Unreleased]
 
+## [1.7.1]
+
+### Added
+
 - Preview, apply and undo double time on one overtime entry or a Monday–Sunday
   sheet. Keep original rates, approvals and pay-month moves. Approved changes
   refresh payroll and linked estimates automatically (#704).
+
+### Fixed
+
+- Show the exact saved multiplier in the overtime table. Reject entries and
+  edits that would round down to zero hours and preserve the original entry
+  when an edit fails (#708).
 
 ## [1.7.0]
 

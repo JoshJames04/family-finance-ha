@@ -75,7 +75,7 @@ export function formatPercent(value: number, opts: { ratio?: boolean } = {}): st
 /** Basis-points multiplier → "×1.50" (overtime/day-type rates). */
 export function formatMultiplier(bps: number): string {
   const whole = Math.floor(bps / 10_000);
-  const frac = String(Math.round((bps % 10_000) / 100)).padStart(2, "0");
+  const frac = String(bps % 10_000).padStart(4, "0").replace(/0+$/, "").padEnd(2, "0");
   return `×${whole}.${frac}`;
 }
 
