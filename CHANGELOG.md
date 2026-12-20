@@ -31,6 +31,10 @@ release pipeline (multi-arch GHCR image + GitHub release).
 - Fail release checks on incomplete restore reports and enforce backup integrity
   and dataset checks even under optimised Python (#712).
 
+### Changed
+
+- Update the Lucide React icon library to 1.93.0 (#703).
+
 ## [1.7.0]
 
 ### Added
