@@ -74,6 +74,10 @@ jobs; the last three are manual evidence.
 | Add-on image vulnerability scan | CI `image` job | amd64 and arm64 have no high or critical findings with an available fix |
 | Diff review | `gh pr create -B main -H develop` | aggregate diff reviewed, no surprises |
 
+Build the static web bundle on the builder platform. Only the contents of
+`/web/dist` cross into the target image. Keep the Python runtime and its
+dependencies on the target platform and scan both architectures.
+
 ### Graph-aware migration dry-run
 
 Use a verified database copy in an isolated environment. Set `FF_DATABASE_URL`

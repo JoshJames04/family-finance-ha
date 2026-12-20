@@ -86,9 +86,10 @@ export function formatMultiplier(bps: number): string {
  */
 export function parseISODate(iso: string): Date {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  return m
-    ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-    : new Date(iso);
+  if (!m) return new Date(iso);
+  const date = new Date(`${iso}T00:00:00`);
+  // Reject invalid dates such as 31 February that roll into March.
+  return date.getDate() === Number(m[3]) ? date : new Date(NaN);
 }
 
 /** Date → "2026-11-07" (local calendar date). */
@@ -112,8 +113,7 @@ const dateTimeFmt = new Intl.DateTimeFormat("en-GB", {
 
 /** ISO date/datetime string → "dd/MM/yyyy". Unparseable → "—". */
 export function formatDate(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "—" : dateFmt.format(d);
+  return safe(iso, dateFmt);
 }
 
 /** ISO datetime string → "dd/MM/yyyy HH:mm". Unparseable → "—". */
@@ -156,7 +156,7 @@ function safe(iso: string, fmt: Intl.DateTimeFormat): string {
 
 /** (year, month 0-based) → "March 2025" — calendar headings. */
 export function formatMonth(year: number, month: number): string {
-  return monthFmt.format(new Date(Date.UTC(year, month, 1)));
+  return monthFmt.format(new Date(year, month, 1));
 }
 
 /** ISO → "December 2027". */

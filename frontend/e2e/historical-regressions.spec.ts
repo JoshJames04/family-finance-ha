@@ -72,3 +72,23 @@ test("a prolonged upstream outage recovers after the first retry burst", async (
   await expect(upcoming.getByRole("alert")).toHaveCount(0);
   await expect(upcoming).toContainText("Nothing scheduled");
 });
+
+test.describe("Calendar dates west of UTC", () => {
+  test.use({ timezoneId: "America/New_York" });
+
+  test("the transaction selection label uses the recorded calendar day", async ({ page }) => {
+    await synthetic(page);
+    await page.goto("/transactions");
+    const [year, month] = start.split("-");
+    await expect(page.getByRole("checkbox", { name: `Select Synthetic shop 01/${month}/${year}` })).toBeVisible();
+  });
+
+  test("Forecast keeps the correct month across New Year", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2027-01-01T16:00:00Z"));
+    await synthetic(page);
+    await page.goto("/forecast");
+    await expect(page.locator("#cal-heading")).toHaveText("January 2027");
+    await page.getByLabel("Previous month").click();
+    await expect(page.locator("#cal-heading")).toHaveText("December 2026");
+  });
+});

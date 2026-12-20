@@ -11,6 +11,10 @@
 - Show the exact saved multiplier in the overtime table. Reject entries and
   edits that would round down to zero hours and preserve the original entry
   when an edit fails (#708).
+- Keep transaction dates and Forecast month headings correct when viewing
+  the app west of UTC (#710).
+- Build the web bundle without emulating Node when packaging the ARM64
+  add-on (#711).
 
 ## 1.7.0
 
