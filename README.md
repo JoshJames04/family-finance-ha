@@ -91,6 +91,12 @@ tax corrections, loan attribution, and seasonal actual versus committed budgets.
   returns eligible manual overrides to their exact previous multipliers,
   including entries already moved to another pay month. Only approved entries
   change payroll. Restore the rate before changing the date or deleting a row.
+- In **Salary → Employers**, add or edit an employer and choose **Overtime
+  rounding method**. **Per entry** keeps the existing behaviour and drops
+  fractions of a penny on each shift. **Aggregated by hourly rate** rounds
+  once per exact rate per pay period. Two hours on separate days at £12.35
+  × 1.5 give £37.04 or £37.05 respectively. Approved rows share any extra
+  pennies. Unapproved amounts are estimates.
 - **Banking** — read-only sync with Starling or a [UK bank or credit card via Open Banking](docs/SECURITY.md#another-uk-bank-optional). Duplicate
   detection, automatic categorisation and reconciliation share a common pipeline. Categories resolve
   automatically: matched bills inherit their commitment's category, the
