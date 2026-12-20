@@ -229,6 +229,11 @@ def update_entry(
     day type re-defaults the multiplier unless one is pinned.
     Editing a non-draft reverts it to draft so it re-enters the
     approval flow — approved figures stay stable until edited."""
+    if entry.original_multiplier_bps is not None and (
+        (work_date is not None and work_date != entry.work_date)
+        or day_type is not None or multiplier_bps is not None
+    ):
+        raise PayrollError("Restore the original rate before changing the date or multiplier.")
     if entry.deferred_to and work_date is not None and work_date != entry.work_date:
         raise PayrollError("Undo the pay month move before changing the work date.")
     if entry.status is OvertimeStatus.approved:
@@ -269,6 +274,8 @@ def delete_entry(session: Session, entry: OvertimeEntry) -> None:
     only removes it from future totals, never rewrites history."""
     if entry.status is OvertimeStatus.approved:
         invalidate_forecasts(entry)
+    if entry.original_multiplier_bps is not None:
+        raise PayrollError("Restore the original rate before deleting the entry.")
     if entry.deferred_to:
         raise PayrollError("Undo the pay month move before deleting the entry.")
     session.delete(entry)

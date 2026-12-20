@@ -921,7 +921,15 @@ class OvertimePatch(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
 
 
+class OvertimeRatePreview(BaseModel):
+    multiplier_bps: int
+    pay_pence: int
+    pay_month: date_t | None
+
+
 class OvertimeOut(BaseModel):
+    original_multiplier_bps: int | None = None
+    rate_change: OvertimeRatePreview | None = None
     model_config = ConfigDict(from_attributes=True)
     id: int
     employment_id: int
@@ -959,6 +967,12 @@ class OvertimeMoveIn(OvertimeWeekIn):
     week_start: date_t | None = None
     undo: bool = False
     payday_rule: str = Field(max_length=400)
+
+
+class OvertimeRateIn(OvertimeWeekIn):
+    week_start: date_t | None = None
+    undo: bool = Field(strict=True)
+    payday_rule: str | None = Field(max_length=400)
 
 
 class OvertimeWeekOut(BaseModel):

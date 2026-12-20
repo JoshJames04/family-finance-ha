@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preview, apply and undo double time on one overtime entry or a Monday–Sunday
+  sheet. Keep original rates, approvals and pay-month moves. Approved changes
+  refresh payroll and linked estimates automatically (#704).
+
 ## 1.7.0
 
 - Refresh fonts, icons and frontend build and test dependencies (#696).

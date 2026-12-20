@@ -26,7 +26,8 @@ BILLS_HEAD = "0083_merge_bill_occurrence"
 SCENARIO_HEAD = "0084_scenario_options"
 ENABLE_HEAD = "0085_enable_banking"
 BANK_HEAD = "0086_truelayer"
-CURRENT_HEAD = "0087_overtime_month"
+MONTH_HEAD = "0087_overtime_month"
+CURRENT_HEAD = "0088_overtime_rate"
 SEASONAL = "0071_seasonal_event_date"
 BONUSES = "0074_employer_bonuses"
 
@@ -46,7 +47,8 @@ def test_migration_history_has_one_head_and_keeps_existing_parents(tmp_path):
     assert script.get_revision(SCENARIO_HEAD).down_revision == BILLS_HEAD
     assert script.get_revision(ENABLE_HEAD).down_revision == SCENARIO_HEAD
     assert script.get_revision(BANK_HEAD).down_revision == ENABLE_HEAD
-    assert script.get_revision(CURRENT_HEAD).down_revision == BANK_HEAD
+    assert script.get_revision(MONTH_HEAD).down_revision == BANK_HEAD
+    assert script.get_revision(CURRENT_HEAD).down_revision == MONTH_HEAD
     assert set(script.get_revision(BILLS_HEAD).down_revision) == {
         BILL_ORIGIN, STATEMENT_ENERGY_HEAD,
     }
@@ -116,6 +118,14 @@ def test_fresh_database_upgrades_directly_to_combined_head(tmp_path):
     assert "employment_bonus" in inspect(engine).get_table_names()
     assert "statement_bank_identity" in inspect(engine).get_table_names()
     assert "auto_link" in {c["name"] for c in inspect(engine).get_columns("energy_config")}
+    assert "original_multiplier_bps" in {
+        c["name"] for c in inspect(engine).get_columns("overtime_entry")
+    }
+    downgrade_one(config)
+    assert set(current_revisions(engine)) == {MONTH_HEAD}
+    assert "original_multiplier_bps" not in {
+        c["name"] for c in inspect(engine).get_columns("overtime_entry")
+    }
     assert "deferred_to" in {c["name"] for c in inspect(engine).get_columns("overtime_entry")}
     downgrade_one(config)
     assert set(current_revisions(engine)) == {BANK_HEAD}
@@ -226,4 +236,34 @@ def test_legacy_bill_origin_backfill_rejects_reused_ids_and_preserves_live_histo
     assert "original_expected_date" not in {c["name"] for c in
                                             inspect(engine).get_columns("expected_movement")}
     command.upgrade(config, BILL_ORIGIN)
+    engine.dispose()
+
+
+def test_legacy_overtime_rate_migration_preserves_values_and_refuses_loss(tmp_path):
+    url = f"sqlite:///{tmp_path / 'overtime.db'}"
+    config = alembic_config(url)
+    command.upgrade(config, MONTH_HEAD)
+    engine = create_engine(url)
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO overtime_entry(id,employment_id,work_date,hours,multiplier_bps,"
+            "day_type,status,hourly_rate_pence,notes,deferred_to) VALUES "
+            "(1,1,'2026-12-14',1.25,15327,'weekday','approved',1200,'Synthetic','2027-01-01')"
+        ))
+        before = conn.execute(text("SELECT * FROM overtime_entry")).one()
+    command.upgrade(config, "head")
+    with engine.begin() as conn:
+        assert tuple(conn.execute(text("SELECT * FROM overtime_entry")).one()) == (*before, None)
+        conn.execute(text("UPDATE overtime_entry SET original_multiplier_bps = multiplier_bps, "
+                          "multiplier_bps = 20000"))
+    with pytest.raises(RuntimeError, match="Restore overridden"):
+        downgrade_one(config)
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE overtime_entry SET multiplier_bps = original_multiplier_bps, "
+                          "original_multiplier_bps = NULL"))
+    downgrade_one(config)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT * FROM overtime_entry")).one() == before
+    command.upgrade(config, "head")
+    assert set(current_revisions(engine)) == {CURRENT_HEAD}
     engine.dispose()

@@ -1298,6 +1298,23 @@ export interface paths {
         patch: operations["patch_delivery_api_v1_employments__emp_id__deliveries__entry_id__patch"];
         trace?: never;
     };
+    "/api/v1/employments/{emp_id}/overtime-rate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adjust Overtime Rate */
+        post: operations["adjust_overtime_rate_api_v1_employments__emp_id__overtime_rate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/employments/{emp_id}/overtime-pay-month": {
         parameters: {
             query?: never;
@@ -6853,6 +6870,9 @@ export interface components {
         };
         /** OvertimeOut */
         OvertimeOut: {
+            /** Original Multiplier Bps */
+            original_multiplier_bps?: number | null;
+            rate_change?: components["schemas"]["OvertimeRatePreview"] | null;
             /** Id */
             id: number;
             /** Employment Id */
@@ -6894,6 +6914,26 @@ export interface components {
             day_type?: components["schemas"]["DayType"] | null;
             /** Notes */
             notes?: string | null;
+        };
+        /** OvertimeRateIn */
+        OvertimeRateIn: {
+            /** Entries */
+            entries: components["schemas"]["OvertimeWeekEntryIn"][];
+            /** Week Start */
+            week_start?: string | null;
+            /** Undo */
+            undo: boolean;
+            /** Payday Rule */
+            payday_rule: string | null;
+        };
+        /** OvertimeRatePreview */
+        OvertimeRatePreview: {
+            /** Multiplier Bps */
+            multiplier_bps: number;
+            /** Pay Pence */
+            pay_pence: number;
+            /** Pay Month */
+            pay_month: string | null;
         };
         /**
          * OvertimeStatus
@@ -12300,6 +12340,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeliveryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adjust_overtime_rate_api_v1_employments__emp_id__overtime_rate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-household-id"?: number | null;
+                "x-profile-id"?: number | null;
+                "x-actor-id"?: string | null;
+            };
+            path: {
+                emp_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OvertimeRateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OvertimeOut"][];
                 };
             };
             /** @description Validation Error */
