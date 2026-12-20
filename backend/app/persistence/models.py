@@ -779,6 +779,7 @@ class OvertimeEntry(TimestampMixin, Base):
 
     __tablename__ = "overtime_entry"
     deferred_to: Mapped[date_t | None] = mapped_column(Date, nullable=True)
+    original_multiplier_bps: Mapped[int | None] = mapped_column(Integer, nullable=True)
     __table_args__ = (
         CheckConstraint("hours > 0", name="ck_overtime_hours_pos"),
         CheckConstraint("multiplier_bps > 0",
@@ -809,15 +810,19 @@ class OvertimeEntry(TimestampMixin, Base):
         content = [self.id, self.employment_id, self.work_date.isoformat(),
                    self.deferred_to.isoformat() if self.deferred_to else None,
                    str(Decimal(str(self.hours)).quantize(Decimal("0.01"))),
-                   self.multiplier_bps, self.day_type.value, self.status.value,
+                   self.multiplier_bps, self.original_multiplier_bps,
+                   self.day_type.value, self.status.value,
                    self.hourly_rate_pence, self.notes,
                    self.updated_at.isoformat(timespec="microseconds")]
         return hashlib.sha256(json.dumps(content, ensure_ascii=True).encode()).hexdigest()
 
+    def pay_at(self, multiplier_bps: int) -> int:
+        return int(Decimal(str(self.hours)) * self.hourly_rate_pence
+                   * multiplier_bps // Decimal(10_000))
+
     @property
     def pay_pence(self) -> int:
-        return int(Decimal(str(self.hours)) * self.hourly_rate_pence
-                   * self.multiplier_bps // Decimal(10_000))
+        return self.pay_at(self.multiplier_bps)
 
 
 class DeliveryEntry(TimestampMixin, Base):

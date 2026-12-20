@@ -278,3 +278,12 @@ On first startup the app creates the parent directory for its configured SQLite 
 Migration 0087 adds a nullable pay month to overtime entries. Existing rows
 keep their original cutoff allocation. Back up before upgrading. Downgrade
 refuses to discard deferred pay months. Restore a pre-upgrade backup if needed.
+
+## Reversible overtime rates
+
+Migration 0088 adds a nullable original multiplier. Existing entries keep
+their exact rates, statuses, dates and pay-month allocations. The new field
+is empty until the first manual upgrade. Rollback refuses to discard a
+saved original rate. Undo active overrides first when payroll protection
+allows it. If a rate is already protected, preserve the database and use a
+verified pre-upgrade backup for a planned rollback.

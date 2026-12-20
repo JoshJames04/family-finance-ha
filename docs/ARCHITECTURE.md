@@ -739,3 +739,40 @@ account's funding estimate. Changing the approval policy retires pending
 standing changes from that source and closes their notifications. An internal
 leg derived from a linked provider transfer is excluded from standing edits
 through Shared because it cannot be changed independently.
+
+## Ad hoc double time (#704)
+
+Each eligible overtime entry includes a read-only rate preview calculated by
+the backend. The client confirms a single revision or every eligible revision
+in a Monday–Sunday sheet. A change in membership, revision or payday rule
+invalidates the confirmation. The payroll owner can apply or undo the change
+through the employment-scoped overtime-rate endpoint. Rejected rows are
+excluded in both directions. Return a rejected entry to draft to restore it.
+
+During an upgrade, original_multiplier_bps stores the exact old multiplier.
+The existing multiplier_bps field remains the effective value for pay runs,
+payslip comparison, weekly totals and forecasts. The date, hourly rate and
+deferral stay independent. A manual rate can coexist with a pay-month move.
+Normal edits retain the override and still follow the normal reapproval flow.
+
+The writer lock, protection checks, audit events and payroll refresh share
+one transaction with the adjustment. Payroll consumes the deferred date when
+present. Refresh starts with the affected forecast and rebuilds dependent
+periods. For elapsed periods only an open, unmodified estimate matching its
+previous net amount is eligible for the update. No settlement is created.
+
+### Rounding investigation (#705)
+
+The entry calculation floors positive hours × hourly pence × multiplier to
+whole pence. The payroll breakdown groups equal rates for display and sums
+those already floored amounts. For example, two half-hour entries at £10.01
+per hour and 1.5× each earn 750.75p before rounding. They currently total
+£15.00. Grouping the hour first gives £15.015, or £15.02 with half-up rounding.
+
+Keep the current calculation as the default. An optional employer policy is
+appropriate only after confirming grouping keys and tie handling against
+payroll evidence. It would need effective dates, a policy snapshot on each
+run, and deterministic penny allocation across entries. Group within a pay
+period after deferrals, never across employers or months. The preview, week
+totals, payroll, reconciliation and undo must agree. This release makes no
+rounding policy change.
