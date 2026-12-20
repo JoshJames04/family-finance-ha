@@ -11,6 +11,10 @@ release pipeline (multi-arch GHCR image + GitHub release).
 
 ## [Unreleased]
 
+## [1.7.2] — 2026-12-20
+
+### Added
+
 - Choose how each employer rounds overtime. Keep per-entry truncation or
   round approved hours together by exact hourly rate per pay period.
   See allocated pennies in weekly and monthly totals and preview changes
