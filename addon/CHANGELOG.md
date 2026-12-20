@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Choose how each employer rounds overtime. Keep per-entry truncation or
+  round approved hours together by exact hourly rate per pay period.
+  See allocated pennies in weekly and monthly totals and preview changes
+  before moving pay or changing a multiplier. Existing employers keep
+  their current calculation (#716).
+
 ## 1.7.1
 
 - Preview, apply and undo double time on one overtime entry or a Monday–Sunday

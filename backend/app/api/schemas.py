@@ -650,6 +650,7 @@ class RestoreAccepted(BaseModel):
 
 
 class EmploymentIn(BaseModel):
+    overtime_rounding: Literal["per_entry", "by_rate"] = "per_entry"
     initial_shares_owned: Decimal = Field(
         default=Decimal("0"), ge=0, le=Decimal("9999999999.9999"), decimal_places=4
     )
@@ -683,6 +684,7 @@ class EmploymentIn(BaseModel):
 
 
 class EmploymentPatch(BaseModel):
+    overtime_rounding: Literal["per_entry", "by_rate"] | None = None
     share_payment_method: Literal["payroll_cash", "payroll_noncash", "outside_payroll"] | None = (
         None
     )
@@ -720,6 +722,7 @@ class EmploymentPatch(BaseModel):
 
 
 class EmploymentOut(BaseModel):
+    overtime_rounding: Literal["per_entry", "by_rate"] = "per_entry"
     share_payment_method: Literal["payroll_cash", "payroll_noncash", "outside_payroll"] = (
         "payroll_cash"
     )
@@ -927,7 +930,13 @@ class OvertimeRatePreview(BaseModel):
     pay_month: date_t | None
 
 
+class OvertimeQuote(BaseModel):
+    pay_pence: int
+    peer_delta_pence: int
+
+
 class OvertimeOut(BaseModel):
+    quotes: dict[str, OvertimeQuote] | None = None
     original_multiplier_bps: int | None = None
     rate_change: OvertimeRatePreview | None = None
     model_config = ConfigDict(from_attributes=True)
@@ -943,6 +952,7 @@ class OvertimeOut(BaseModel):
     notes: str | None
     revision: str
     deferred_to: date_t | None = None
+    pay_month: date_t | None = None
     normal_month: date_t | None = None
     next_month: date_t | None = None
 

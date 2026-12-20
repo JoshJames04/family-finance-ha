@@ -761,18 +761,36 @@ present. Refresh starts with the affected forecast and rebuilds dependent
 periods. For elapsed periods only an open, unmodified estimate matching its
 previous net amount is eligible for the update. No settlement is created.
 
-### Rounding investigation (#705)
+### Employer overtime rounding (#705, #716)
 
-The entry calculation floors positive hours × hourly pence × multiplier to
-whole pence. The payroll breakdown groups equal rates for display and sums
-those already floored amounts. For example, two half-hour entries at £10.01
-per hour and 1.5× each earn 750.75p before rounding. They currently total
-£15.00. Grouping the hour first gives £15.015, or £15.02 with half-up rounding.
+The employer selects the method for **editable** payroll. Each run records
+`overtime_rounding` in its calculation inputs. Older snapshots imply
+`per_entry`. This is a calculation choice for open periods, including the
+current forecast, so a separate effective-date schedule would give the wrong
+answer when correcting an open period after its cutoff. The change is audited.
+Protected periods use their saved policy. Calculating pay never edits the
+original hours, base rate or multiplier.
 
-Keep the current calculation as the default. An optional employer policy is
-appropriate only after confirming grouping keys and tie handling against
-payroll evidence. It would need effective dates, a policy snapshot on each
-run, and deterministic penny allocation across entries. Group within a pay
-period after deferrals, never across employers or months. The preview, week
-totals, payroll, reconciliation and undo must agree. This release makes no
-rounding policy change.
+`overtime_pay.allocate` takes one earning window after pay-month moves.
+For positive hours in hundredths, multiply by hourly pence and multiplier
+basis points to get millionths of a penny. The default floors each product.
+For `by_rate`, group on employment and the exact product of hourly pence
+and multiplier, even if the base rates differ. Add the floors and round the
+sum of residuals half up. Distribute these extra pennies by descending
+remainder, then ascending work date and entry ID. This is equivalent to
+rounding the entire group's pay once. Two one-hour entries at £12.35 × 1.5
+earn £18.52 each by default. Grouping at £18.525 yields £37.05, allocated
+as £18.53 and £18.52.
+
+The ledger prices all approved peers in each period before week filtering.
+Other entries are standalone estimates. The API supplies selected amounts
+and a single peer delta per proposed action. Count that delta once, including
+both source and destination when moving pay. Preview revisions include the
+approved peer context when grouping can affect a result. A stale confirmation
+requires a refresh. Weekly approval simulates the newly approved group.
+
+Payroll and scenario generation use the same allocation. The resulting
+gross goes through normal deductions and cumulative calculations. Forecast,
+budget and Home Assistant consumers use payroll and expected movements.
+Payslip comparison uses the saved grouping choice. Changing the setting
+refreshes eligible forecasts and preserves protected evidence and settlements.

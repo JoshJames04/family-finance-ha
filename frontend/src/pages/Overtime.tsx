@@ -112,6 +112,26 @@ export function Overtime() {
   );
 }
 
+function ApprovedPay({ entries }: { entries: Entry[] }) {
+  const months = new Map<string, number>();
+  for (const entry of entries) {
+    const month = entry.pay_month ?? entry.deferred_to ?? entry.normal_month ?? entry.rate_change?.pay_month;
+    if (entry.status === "approved" && month) {
+      months.set(month, (months.get(month) ?? 0) + entry.pay_pence);
+    }
+  }
+  if (!months.size) return null;
+  const totals = [...months].sort(([a], [b]) => b.localeCompare(a));
+  return <details className="rounded-xl border border-border p-4 text-sm">
+    <summary className="cursor-pointer font-medium">Approved overtime by pay month</summary>
+    <dl className="mt-2 grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
+      {totals.map(([month, amount]) => <div key={month} className="flex justify-between gap-2 py-1">
+        <dt>{monthLabel(month)}</dt><dd className="tnum"><Money pence={amount} /></dd>
+      </div>)}
+    </dl>
+  </details>;
+}
+
 function EntryList({ employment, onEdit, onChanged }: {
   employment: Employment;
   onEdit: (e: Entry) => void;
@@ -155,6 +175,7 @@ function EntryList({ employment, onEdit, onChanged }: {
       emptyDescription="Add an entry for the extra hours worked."
       loading={<Skeleton className="h-48 rounded-xl" />}>
     {() => <div className="grid gap-4">
+      <ApprovedPay entries={entries.data ?? []} />
       {weeks.map(week => (
         <Panel key={week.start} flush
           title={`Week ${week.number}, ${week.year}`}
@@ -189,8 +210,13 @@ function EntryList({ employment, onEdit, onChanged }: {
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-border px-4 py-3">
           <dl className="flex items-center gap-5 text-[13px]">
             <div><dt className="text-fg-subtle">Hours</dt><dd className="tnum font-semibold">{week.totalHours}h</dd></div>
-            <div><dt className="text-fg-subtle">Pay</dt><dd className="tnum font-semibold"><Money pence={week.totalPayPence} /></dd></div>
+            <div><dt className="text-fg-subtle">Approved pay</dt><dd className="tnum font-semibold"><Money pence={week.entries.filter(e => e.status === "approved").reduce((sum, e) => sum + e.pay_pence, 0)} /></dd></div>
           </dl>
+          {(week.counts.draft > 0 || week.counts.submitted > 0) && (
+            <span className="text-xs text-fg-muted">Provisional · <Money pence={week.entries
+              .filter(e => e.status === "draft" || e.status === "submitted")
+              .reduce((sum, e) => sum + e.pay_pence, 0)} /></span>
+          )}
           <div className="flex flex-wrap gap-2" aria-label="Entry statuses">
             {(Object.keys(STATUS_TONE) as Status[]).filter(status => week.counts[status] > 0).map(status => (
               <Badge key={status} tone={STATUS_TONE[status]}>
@@ -235,7 +261,9 @@ function EntryList({ employment, onEdit, onChanged }: {
                 <td className="tnum hidden px-3 text-right text-fg-muted md:table-cell">
                   {formatMultiplier(e.multiplier_bps)}
                 </td>
-                <td className="tnum px-3 text-right font-medium"><Money pence={e.pay_pence} /></td>
+                <td className="tnum px-3 text-right font-medium"><Money pence={e.pay_pence} />
+                  {(e.status === "draft" || e.status === "submitted") && <span className="block text-xs text-fg-muted">Estimate</span>}
+                </td>
                 <td className="px-3"><Badge tone={STATUS_TONE[e.status]}>{e.status}</Badge></td>
                 <td className="pr-4">
                   <div className="flex items-center justify-end gap-0.5">
@@ -326,19 +354,40 @@ function rateLabel(bps: number) {
   return `${bps / 10000}×`;
 }
 
-function RatePreview({ rows }: { rows: Entry[] }) {
+function revisedPay(row: Entry, key: string) {
+  return row.quotes?.[key]?.pay_pence ??
+    (key.endsWith("rate") ? row.rate_change!.pay_pence : row.pay_pence);
+}
+
+function GrossPreview({ rows, action }: { rows: Entry[]; action: string }) {
+  const peerDelta = rows[0]?.quotes?.[action]?.peer_delta_pence ?? 0;
+  const original = rows.reduce((sum, r) => sum + r.pay_pence, 0);
+  const revised = rows.reduce((sum, r) => sum + revisedPay(r, action), 0);
+  const difference = revised - original + peerDelta;
+  const approvedDelta = rows.filter(r => r.status === "approved")
+    .reduce((sum, r) => sum + revisedPay(r, action) - r.pay_pence, peerDelta);
+  const provisional = rows.some(r => r.status !== "approved");
+  return <dl className="mt-3 grid gap-1.5 rounded-lg border border-border p-3 text-sm">
+    <div className="flex justify-between gap-2"><dt>Original gross</dt><dd><Money pence={original} /></dd></div>
+    <div className="flex justify-between gap-2"><dt>Revised gross</dt><dd><Money pence={revised} /></dd></div>
+    {peerDelta !== 0 && <div className="flex justify-between gap-2">
+      <dt>Rounding on other entries</dt><dd>{peerDelta > 0 && "+"}<Money pence={peerDelta} /></dd>
+    </div>}
+    <div className="flex justify-between gap-2 border-t border-border pt-2 font-semibold">
+      <dt>Gross difference{provisional && " (estimated)"}</dt>
+      <dd>{difference > 0 && "+"}<Money pence={difference} /></dd>
+    </div>
+    {provisional && <div className="flex justify-between gap-2">
+      <dt>Approved pay change</dt><dd><Money pence={approvedDelta} /></dd>
+    </div>}
+  </dl>;
+}
+
+function RatePreview({ rows, action }: { rows: Entry[]; action: string }) {
   const hours = rows.reduce((sum, row) => sum + Math.round(Number(row.hours) * 100), 0) / 100;
-  const original = rows.reduce((sum, row) => sum + row.pay_pence, 0);
-  const revised = rows.reduce((sum, row) => sum + row.rate_change!.pay_pence, 0);
   return <>
     <p className="text-sm font-medium">{rows.length} {rows.length === 1 ? "entry" : "entries"} · {hours}h</p>
-    <dl className="mt-3 grid gap-1.5 rounded-lg border border-border p-3 text-sm">
-      <div className="flex justify-between"><dt>Original gross</dt><dd><Money pence={original} /></dd></div>
-      <div className="flex justify-between"><dt>Revised gross</dt><dd><Money pence={revised} /></dd></div>
-      <div className="flex justify-between border-t border-border pt-2 font-semibold">
-        <dt>Gross difference</dt><dd>{revised > original && "+"}<Money pence={revised - original} /></dd>
-      </div>
-    </dl>
+    <GrossPreview rows={rows} action={action} />
     <ul className="my-3 divide-y divide-border text-sm">
       {rows.map(e => {
         const next = e.rate_change!;
@@ -349,12 +398,12 @@ function RatePreview({ rows }: { rows: Entry[] }) {
           </div>
           <div className="flex flex-wrap justify-between gap-x-2 text-[13px] text-fg-muted">
             <span>{next.pay_month ? monthLabel(next.pay_month) + " pay" : "Pay month unset"} · {e.status}</span>
-            <span><Money pence={e.pay_pence} /> → <Money pence={next.pay_pence} /></span>
+            <span><Money pence={e.pay_pence} /> → <Money pence={revisedPay(e, action)} /></span>
           </div>
         </li>;
       })}
     </ul>
-    <p className="text-[13px] text-fg-muted">Only the entries shown will change. Pay months and approvals stay the same.
+    <p className="text-[13px] text-fg-muted">Pay months and approvals stay the same. Rounding can redistribute pennies across entries.
       Only approved hours affect your forecast.</p>
   </>;
 }
@@ -399,7 +448,7 @@ function AdjustmentDialog({ change, employment, onClose, onChanged }: {
       setSaving(false);
     }
   };
-  const total = rows.reduce((sum, e) => sum + e.pay_pence, 0);
+  const action = (week ? "week_" : "") + change.kind;
   return <Dialog open onOpenChange={open => { if (!open && !busy.current) onClose(); }}
     title={title}
     description={week ? `Week ${week.number}, ${week.year} · ${employment.employer}` : employment.employer}
@@ -410,11 +459,13 @@ function AdjustmentDialog({ change, employment, onClose, onChanged }: {
           {saving ? "Saving…" : rate ? (undo ? "Confirm restore" : "Confirm upgrade") : undo ? "Restore pay month" : "Confirm move"}
         </Button>}
     </div>}>
-    {rate ? <RatePreview rows={rows} /> : <>
-    <p className="text-sm font-medium">{rows.length} {rows.length === 1 ? "entry" : "entries"} · <Money pence={total} /> gross</p>
+    {rate ? <RatePreview rows={rows} action={action} /> : <>
+    <p className="text-sm font-medium">{rows.length} {rows.length === 1 ? "entry" : "entries"}</p>
+    <GrossPreview rows={rows} action={action} />
     <ul className="my-3 divide-y divide-border text-sm">
       {rows.map(e => <li className="flex flex-wrap items-center justify-between gap-x-3 py-2" key={e.id}>
         <span>{weekDate(e.work_date)} · {e.hours}h</span>
+        <span><Money pence={e.pay_pence} /> → <Money pence={revisedPay(e, action)} /></span>
         <span className="font-medium">{monthLabel(undo ? e.deferred_to : e.normal_month)} → {monthLabel(undo ? e.normal_month : e.next_month)}</span>
       </li>)}
     </ul>
@@ -435,7 +486,10 @@ function WeekConfirmation({ employmentId, week, action, onClose, onChanged }: {
   const { label, status } = WEEK_ACTIONS.find(item => item.action === action)!;
   const eligible = week.entries.filter(entry => entry.status === status);
   const hours = eligible.reduce((sum, e) => sum + Math.round(Number(e.hours) * 100), 0) / 100;
-  const pay = eligible.reduce((sum, entry) => sum + entry.pay_pence, 0);
+  const amount = (entry: Entry) => action === "approve"
+    ? entry.quotes?.week_approve?.pay_pence ?? entry.pay_pence : entry.pay_pence;
+  const pay = eligible.reduce((sum, entry) => sum + amount(entry), 0);
+  const peerDelta = action === "approve" ? eligible[0]?.quotes?.week_approve?.peer_delta_pence ?? 0 : 0;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const inFlight = useRef(false);
@@ -471,13 +525,14 @@ function WeekConfirmation({ employmentId, week, action, onClose, onChanged }: {
         {saving ? "Saving…" : `${label} ${count}`}
       </Button>
     </div>}>
-    <p className="mb-3 text-sm">{count} · {hours}h · <Money pence={pay} />. Only {status} entries will change; other entries stay as they are.</p>
+    <p className="mb-3 text-sm">{count} · {hours}h · {action !== "approve" && "Estimate "}<Money pence={pay} />. Only {status} entries will change status.</p>
+    {peerDelta !== 0 && <p className="mb-3 text-sm">Other approved entries change by <Money pence={peerDelta} /> after rounding. Gross increase <Money pence={pay + peerDelta} />.</p>}
     <div className="overflow-x-auto">
       <table className="ff-table w-full text-sm" aria-label={`Entries to ${action}`}>
         <thead><tr><th className="py-2 text-left">Date</th><th className="text-right">Hours</th><th className="text-right">Pay</th></tr></thead>
         <tbody>{eligible.map(entry => <tr key={entry.id} className="border-t border-border">
           <td className="py-2">{weekDate(entry.work_date)}</td><td className="tnum text-right">{entry.hours}h</td>
-          <td className="tnum text-right"><Money pence={entry.pay_pence} /></td>
+          <td className="tnum text-right"><Money pence={amount(entry)} /></td>
         </tr>)}</tbody>
       </table>
     </div>

@@ -280,6 +280,7 @@ def rebuild_forecasts(
                     allow_stale_rules=True,
                     emit_event=False,
                     replacement_for=run.id,
+                    protected_ids=protected_ids,
                 )
                 if (
                     preserve_incomplete_gross

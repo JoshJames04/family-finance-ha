@@ -5658,6 +5658,12 @@ export interface components {
         /** EmploymentIn */
         EmploymentIn: {
             /**
+             * Overtime Rounding
+             * @default per_entry
+             * @enum {string}
+             */
+            overtime_rounding: "per_entry" | "by_rate";
+            /**
              * Initial Shares Owned
              * @default 0
              */
@@ -5751,6 +5757,12 @@ export interface components {
         /** EmploymentOut */
         EmploymentOut: {
             /**
+             * Overtime Rounding
+             * @default per_entry
+             * @enum {string}
+             */
+            overtime_rounding: "per_entry" | "by_rate";
+            /**
              * Share Payment Method
              * @default payroll_cash
              * @enum {string}
@@ -5798,6 +5810,8 @@ export interface components {
         };
         /** EmploymentPatch */
         EmploymentPatch: {
+            /** Overtime Rounding */
+            overtime_rounding?: ("per_entry" | "by_rate") | null;
             /** Share Payment Method */
             share_payment_method?: ("payroll_cash" | "payroll_noncash" | "outside_payroll") | null;
             /** Employer */
@@ -6870,6 +6884,10 @@ export interface components {
         };
         /** OvertimeOut */
         OvertimeOut: {
+            /** Quotes */
+            quotes?: {
+                [key: string]: components["schemas"]["OvertimeQuote"];
+            } | null;
             /** Original Multiplier Bps */
             original_multiplier_bps?: number | null;
             rate_change?: components["schemas"]["OvertimeRatePreview"] | null;
@@ -6898,6 +6916,8 @@ export interface components {
             revision: string;
             /** Deferred To */
             deferred_to?: string | null;
+            /** Pay Month */
+            pay_month?: string | null;
             /** Normal Month */
             normal_month?: string | null;
             /** Next Month */
@@ -6914,6 +6934,13 @@ export interface components {
             day_type?: components["schemas"]["DayType"] | null;
             /** Notes */
             notes?: string | null;
+        };
+        /** OvertimeQuote */
+        OvertimeQuote: {
+            /** Pay Pence */
+            pay_pence: number;
+            /** Peer Delta Pence */
+            peer_delta_pence: number;
         };
         /** OvertimeRateIn */
         OvertimeRateIn: {

@@ -18,7 +18,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, object_session
 
-from app.domain import outbox
+from app.domain import outbox, overtime_pay
 from app.domain.paydays import HolidayTable, load_holidays
 from app.domain.payroll import PayrollError, hourly_rate_pence, salary_at
 from app.persistence.models import (
@@ -68,8 +68,11 @@ def day_type_for(work_date: date,
 
 
 def entry_pay_pence(entry: OvertimeEntry) -> int:
-    """hours × snapshotted hourly rate × multiplier, floored to pence."""
-    return entry.pay_pence
+    """Return allocated pence for a stored entry, including its approved peers."""
+    session = object_session(entry)
+    if session is None:
+        return entry.pay_pence
+    return overtime_pay.Ledger(session, entry.employment).pay[entry.id]
 
 
 def _validate_hours(hours: Decimal) -> None:
@@ -110,12 +113,14 @@ def create_entry(
         notes=notes, created_at=created_at, updated_at=created_at)
     session.add(e)
     session.flush()
+    session.refresh(employment)  # The insert serialized us with rounding-policy changes.
     session.refresh(e)  # Snapshot the stored Numeric(5, 2) hours and resulting pay.
     outbox.emit(session, employment.household_id, "overtime.recorded",
         entity_kind="employment", entity_id=employment.id,
         payload={"source": "overtime", "date": work_date.isoformat(), "status": e.status.value,
                  "name": employment.employer, "hours": str(e.hours),
-                 "amount_pence": e.pay_pence, "entry_id": e.id})
+                 "amount_pence": overtime_pay.allocate([e], employment.overtime_rounding)[e.id],
+                 "provisional": True, "entry_id": e.id})
     return e
 
 
@@ -195,7 +200,11 @@ def transition_week(
         OvertimeEntry.work_date <= week_start + timedelta(days=6),
         OvertimeEntry.status == source).order_by(OvertimeEntry.id).execution_options(
             populate_existing=True)))
-    if not entries or {entry.id: entry.revision for entry in entries} != revisions:
+    if not entries:
+        raise PayrollError("overtime week changed; refresh and confirm again")
+    session.refresh(entries[0].employment)
+    ledger = overtime_pay.Ledger(session, entries[0].employment)
+    if {entry.id: ledger.revision(entry) for entry in entries} != revisions:
         raise PayrollError("overtime week changed; refresh and confirm again")
     for entry in entries:
         if target not in _ALLOWED[entry.status]:
@@ -307,4 +316,8 @@ def approved_total_pence(
     start: date, end: date,
 ) -> int:
     """Approved entries only — the figure a payroll run may consume."""
-    return sum(entry_pay_pence(e) for e in approved_entries(session, employment_id, start, end))
+    entries = approved_entries(session, employment_id, start, end)
+    if not entries:
+        return 0
+    ledger = overtime_pay.Ledger(session, entries[0].employment)
+    return sum(ledger.pay[e.id] for e in entries)

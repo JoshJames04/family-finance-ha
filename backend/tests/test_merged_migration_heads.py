@@ -27,7 +27,8 @@ SCENARIO_HEAD = "0084_scenario_options"
 ENABLE_HEAD = "0085_enable_banking"
 BANK_HEAD = "0086_truelayer"
 MONTH_HEAD = "0087_overtime_month"
-CURRENT_HEAD = "0088_overtime_rate"
+RATE_HEAD = "0088_overtime_rate"
+CURRENT_HEAD = "0089_overtime_rounding"
 SEASONAL = "0071_seasonal_event_date"
 BONUSES = "0074_employer_bonuses"
 
@@ -48,7 +49,8 @@ def test_migration_history_has_one_head_and_keeps_existing_parents(tmp_path):
     assert script.get_revision(ENABLE_HEAD).down_revision == SCENARIO_HEAD
     assert script.get_revision(BANK_HEAD).down_revision == ENABLE_HEAD
     assert script.get_revision(MONTH_HEAD).down_revision == BANK_HEAD
-    assert script.get_revision(CURRENT_HEAD).down_revision == MONTH_HEAD
+    assert script.get_revision(RATE_HEAD).down_revision == MONTH_HEAD
+    assert script.get_revision(CURRENT_HEAD).down_revision == RATE_HEAD
     assert set(script.get_revision(BILLS_HEAD).down_revision) == {
         BILL_ORIGIN, STATEMENT_ENERGY_HEAD,
     }
@@ -121,6 +123,10 @@ def test_fresh_database_upgrades_directly_to_combined_head(tmp_path):
     assert "original_multiplier_bps" in {
         c["name"] for c in inspect(engine).get_columns("overtime_entry")
     }
+    assert "overtime_rounding" in {c["name"] for c in inspect(engine).get_columns("employment")}
+    downgrade_one(config)
+    assert set(current_revisions(engine)) == {RATE_HEAD}
+    assert "overtime_rounding" not in {c["name"] for c in inspect(engine).get_columns("employment")}
     downgrade_one(config)
     assert set(current_revisions(engine)) == {MONTH_HEAD}
     assert "original_multiplier_bps" not in {
@@ -251,7 +257,7 @@ def test_legacy_overtime_rate_migration_preserves_values_and_refuses_loss(tmp_pa
             "(1,1,'2026-12-14',1.25,15327,'weekday','approved',1200,'Synthetic','2027-01-01')"
         ))
         before = conn.execute(text("SELECT * FROM overtime_entry")).one()
-    command.upgrade(config, "head")
+    command.upgrade(config, RATE_HEAD)
     with engine.begin() as conn:
         assert tuple(conn.execute(text("SELECT * FROM overtime_entry")).one()) == (*before, None)
         conn.execute(text("UPDATE overtime_entry SET original_multiplier_bps = multiplier_bps, "
@@ -266,4 +272,30 @@ def test_legacy_overtime_rate_migration_preserves_values_and_refuses_loss(tmp_pa
         assert conn.execute(text("SELECT * FROM overtime_entry")).one() == before
     command.upgrade(config, "head")
     assert set(current_revisions(engine)) == {CURRENT_HEAD}
+    engine.dispose()
+
+
+def test_legacy_employer_rounding_upgrade_and_downgrade(tmp_path):
+    url = f"sqlite:///{tmp_path / 'rounding.db'}"
+    config = alembic_config(url)
+    command.upgrade(config, RATE_HEAD)
+    engine = create_engine(url)
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO employment(id, household_id, profile_id, employer, jurisdiction,"
+            "ni_category, student_loan_plan, pension_mode, contracted_hours, is_active) VALUES "
+            "(1, 1, 1, 'Synthetic', 'england_wales', 'A', 'none', 'none', 37.5, 1)"
+        ))
+    command.upgrade(config, "head")
+    with engine.begin() as conn:
+        assert conn.scalar(text("SELECT overtime_rounding FROM employment")) == "per_entry"
+        conn.execute(text("UPDATE employment SET overtime_rounding='by_rate'"))
+    with pytest.raises(RuntimeError, match="Restore per-entry"):
+        downgrade_one(config)
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE employment SET overtime_rounding='per_entry'"))
+    downgrade_one(config)
+    command.upgrade(config, "head")
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT overtime_rounding FROM employment")) == "per_entry"
     engine.dispose()

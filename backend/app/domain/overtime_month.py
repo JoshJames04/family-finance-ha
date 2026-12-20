@@ -6,7 +6,14 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.domain import overtime, pay_calendar, paydays, payroll_automation, payroll_rebuild
+from app.domain import (
+    overtime,
+    overtime_pay,
+    pay_calendar,
+    paydays,
+    payroll_automation,
+    payroll_rebuild,
+)
 from app.domain.payroll import PayrollError
 from app.persistence.models import (
     Confidence,
@@ -64,7 +71,8 @@ def _confirmed_rows(
         )
     rows = list(session.scalars(query.execution_options(populate_existing=True)))
     eligible = [row for row in rows if include(row)]
-    if not eligible or {row.id: row.revision for row in eligible} != revisions:
+    ledger = overtime_pay.Ledger(session, employer)
+    if not eligible or {row.id: ledger.revision(row) for row in eligible} != revisions:
         raise PayrollError("Overtime changed. Refresh and confirm again.")
 
     return eligible
@@ -114,23 +122,32 @@ def _recalculate(
         result = payroll_automation.refresh(session, employer)
         if any(run.forecast_stale for run in touched) or result["issues"]:
             raise PayrollError("Check Salary before adjusting overtime. No entries were changed.")
-        for run in elapsed:
-            if run.net_pence == previous[run.id] or run.pay_date >= date.today():
-                continue
-            for movement in session.scalars(
-                select(ExpectedMovement).where(
-                    ExpectedMovement.household_id == employer.household_id,
-                    ExpectedMovement.source_type == ExpectedSource.payroll_run,
-                    ExpectedMovement.source_id == run.id,
-                    ExpectedMovement.expected_date == run.pay_date,
-                    ExpectedMovement.account_id == employer.paid_into_account_id,
-                    ExpectedMovement.confidence == Confidence.estimated,
-                    ExpectedMovement.amount_pence == previous[run.id],
-                    ExpectedMovement.dismissed_at.is_(None),
-                )
-            ):
-                movement.amount_pence = run.net_pence
-        session.flush()
+        sync_elapsed(session, employer, elapsed, previous)
+
+
+def sync_elapsed(
+    session: Session, employer: Employment, runs: list[PayrollRun], previous: dict[int, int]
+) -> None:
+    """Only unmodified estimates for editable runs. Never recreate historic income."""
+    for run in runs:
+        if run.id not in previous or run.status != PayrollRunStatus.forecast:
+            continue
+        if run.net_pence == previous[run.id] or run.pay_date >= date.today():
+            continue
+        for movement in session.scalars(
+            select(ExpectedMovement).where(
+                ExpectedMovement.household_id == employer.household_id,
+                ExpectedMovement.source_type == ExpectedSource.payroll_run,
+                ExpectedMovement.source_id == run.id,
+                ExpectedMovement.expected_date == run.pay_date,
+                ExpectedMovement.account_id == employer.paid_into_account_id,
+                ExpectedMovement.confidence == Confidence.estimated,
+                ExpectedMovement.amount_pence == previous[run.id],
+                ExpectedMovement.dismissed_at.is_(None),
+            )
+        ):
+            movement.amount_pence = run.net_pence
+    session.flush()
 
 
 def move(

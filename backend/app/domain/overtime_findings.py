@@ -59,7 +59,7 @@ def expected_rate(candidate: Candidate) -> int:
                     Decimal("1"), rounding=ROUND_HALF_UP))
 
 
-def _owed(hours: Decimal, rate: int) -> int:
+def _owed(hours: Decimal, rate: int | Decimal) -> int:
     return int((hours.copy_abs() * rate).quantize(
         Decimal("1"), rounding=ROUND_HALF_UP))
 
@@ -70,6 +70,7 @@ def match_lines(
     *,
     cutoff_start: date,
     cutoff_end: date,
+    by_rate: bool = False,
 ) -> list[Finding]:
     """Match grouped payslip lines against immutable logged snapshots."""
     eligible = sorted(
@@ -78,8 +79,15 @@ def match_lines(
          and candidate.hours >= 0),
         key=lambda candidate: (candidate.work_date, candidate.id))
     groups: dict[tuple[int, int], list[Candidate]] = {}
+    equivalent: dict[int, tuple[int, int]] = {}
     for candidate in eligible:
-        groups.setdefault(candidate.group, []).append(candidate)
+        group = candidate.group
+        if by_rate:
+            # A salary revision and a changed multiplier can yield exactly
+            # the same rate. Keep a real pair for resolving a missing entry.
+            key = candidate.hourly_rate_pence * candidate.multiplier_bps
+            group = equivalent.setdefault(key, group)
+        groups.setdefault(group, []).append(candidate)
     remaining = {candidate.id: candidate.hours for candidate in eligible}
     grouped_lines: dict[tuple[int, int], list[PayslipLine]] = {}
     output: list[Finding] = []
@@ -112,7 +120,7 @@ def match_lines(
         grouped_lines.setdefault(group, [])
     for group, group_lines in grouped_lines.items():
         group_candidates = groups[group]
-        logged_total = sum(candidate.hours for candidate in group_candidates)
+        logged_total = sum((candidate.hours for candidate in group_candidates), Decimal(0))
         if not group_lines:
             for candidate in group_candidates:
                 if candidate.hours > 0:
@@ -126,7 +134,7 @@ def match_lines(
                         multiplier_bps=group[1],
                         reason="logged overtime has no payslip line"))
             continue
-        printed_total = sum(line.hours for line in group_lines)
+        printed_total = sum((line.hours for line in group_lines), Decimal(0))
         group_delta = printed_total - logged_total
         allocations_by_line: dict[str, list[Allocation]] = {
             line.id: [] for line in group_lines}
@@ -168,6 +176,13 @@ def match_lines(
                 rate_status = "underpaid"
             elif delta > 0:
                 rate_status = "paid-extra"
+            owed = 0
+            if delta < 0:
+                if by_rate:
+                    exact = Decimal(group[0]) * group[1] / 10_000
+                    owed = _owed(logged_total, exact) - _owed(printed_total, exact)
+                else:
+                    owed = _owed(delta, printed_rate)
             output.append(Finding(
                 line_id=rate_lines[0].id,
                 line_ids=tuple(item.id for item in rate_lines),
@@ -175,8 +190,7 @@ def match_lines(
                 allocated_hours=allocated, delta_hours=delta,
                 allocations=allocations,
                 logged_hours=logged_hours,
-                employer_owed_pence=_owed(delta, printed_rate)
-                if delta < 0 else 0,
+                employer_owed_pence=owed,
                 printed_rate_pence=printed_rate, hourly_rate_pence=group[0],
                 multiplier_bps=group[1]))
     return output

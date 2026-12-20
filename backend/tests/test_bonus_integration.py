@@ -192,7 +192,7 @@ def test_bonus_replaces_projected_salary_with_one_updated_net_movement(
 def test_bonus_migration_refuses_to_drop_other_new_data(tmp_path, monkeypatch, saved_data):
     from sqlalchemy.orm import Session
 
-    from app.persistence.models import Employment, Household, SalaryRevision, UserProfile
+    from app.persistence.models import Household, SalaryRevision, UserProfile
 
     monkeypatch.delenv("FF_DATABASE_URL", raising=False)
     config, url = migration_config(tmp_path)
@@ -205,30 +205,30 @@ def test_bonus_migration_refuses_to_drop_other_new_data(tmp_path, monkeypatch, s
         owner = UserProfile(household_id=household.id, display_name="Owner")
         db.add(owner)
         db.flush()
-        employment = Employment(
-            household_id=household.id,
-            profile_id=owner.id,
-            employer="Guard",
-            jurisdiction="england_wales",
-            contracted_hours=37.5,
-        )
-        db.add(employment)
-        db.flush()
+        # This database is frozen at 0074. The current ORM would insert
+        # columns introduced by subsequent migrations.
+        db.execute(sa.text(
+            "INSERT INTO employment (id, household_id, profile_id, employer, jurisdiction, "
+            "ni_category, student_loan_plan, pension_mode, contracted_hours, is_active) "
+            "VALUES (1, :household, :owner, 'Guard', 'england_wales', 'A', 'none', 'none', 37.5, 1)"
+        ), {"household": household.id, "owner": owner.id})
         if saved_data == "holding":
             db.add(
                 SalaryRevision(
-                    employment_id=employment.id,
+                    employment_id=1,
                     effective_date=date(2025, 4, 1),
                     annual_salary_pence=0,
                     shares_owned=1,
                 )
             )
         elif saved_data == "payment_method":
-            employment.share_payment_method = "payroll_noncash"
+            db.execute(sa.text(
+                "UPDATE employment SET share_payment_method = 'payroll_noncash' WHERE id = 1"
+            ))
         else:
             db.add(
                 PayrollRun(
-                    employment_id=employment.id,
+                    employment_id=1,
                     period_start=date(2025, 4, 1),
                     period_end=date(2025, 4, 30),
                     pay_date=date(2025, 4, 28),
