@@ -30,6 +30,8 @@ release pipeline (multi-arch GHCR image + GitHub release).
   add-on (#711).
 - Fail release checks on incomplete restore reports and enforce backup integrity
   and dataset checks even under optimised Python (#712).
+- Close each readiness probe’s temporary database connection immediately,
+  including when a check fails (#714).
 
 ### Changed
 

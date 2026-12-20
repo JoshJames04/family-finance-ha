@@ -46,12 +46,16 @@ registry = HealthRegistry()
 
 
 def database_check(engine_url: str) -> ComponentStatus:
-    """Ping the DB. Kept dependency-light; #21 swaps in the real session."""
+    """Use a one-shot connection so the probe never retains an idle pool."""
     from sqlalchemy import create_engine, text
+    from sqlalchemy.pool import NullPool
 
     try:
-        engine = create_engine(engine_url, connect_args={"timeout": 2}
-                               if engine_url.startswith("sqlite") else {})
+        engine = create_engine(
+            engine_url,
+            connect_args={"timeout": 2} if engine_url.startswith("sqlite") else {},
+            poolclass=NullPool,
+        )
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         return ComponentStatus("database", True)

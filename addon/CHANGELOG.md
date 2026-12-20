@@ -15,6 +15,7 @@
   the app west of UTC (#710).
 - Build the web bundle without emulating Node when packaging the ARM64
   add-on (#711).
+- Release temporary database connections when readiness checks finish (#714).
 
 ## 1.7.0
 
