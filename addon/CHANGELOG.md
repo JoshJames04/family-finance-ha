@@ -2,11 +2,17 @@
 
 ## Unreleased
 
+## 1.7.2
+
 - Choose how each employer rounds overtime. Keep per-entry truncation or
   round approved hours together by exact hourly rate per pay period.
   See allocated pennies in weekly and monthly totals and preview changes
   before moving pay or changing a multiplier. Existing employers keep
   their current calculation (#716).
+- To try it, go to Salary → Employers, edit an employer and choose
+  **Aggregated by hourly rate** under **Overtime rounding method**.
+  Check the approved month against the overtime line in Salary.
+  The change refreshes editable forecasts and preserves reconciled pay.
 
 ## 1.7.1
 
