@@ -53,6 +53,28 @@ for (const width of [1280, 390, 320]) {
     expect((await load()).map(e => [e.id, e.revision])).toEqual(before.map(e => [e.id, e.revision]));
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: `e2e/artifacts/overtime-weekly-${width}.png`, fullPage: true });
+    // Exercise both entry and sheet controls using a draft with no pay cycle.
+    const nextWeek = page.getByRole("region", { name: "Week 2, 2026", exact: true });
+    const dialog = page.getByRole("dialog");
+    const upgrade = nextWeek.getByRole("button", { name: /Upgrade to 2× for/ });
+    await upgrade.click();
+    await expect(dialog).toContainText("1.5× → 2×");
+    await expect(dialog).toContainText("Gross difference");
+    await expect(dialog).toContainText("Pay month unset");
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    expect((await load()).find(e => e.id === adjacent.id)).toEqual(adjacent);
+    await nextWeek.getByRole("button", { name: "Upgrade week to 2×" }).click();
+    await dialog.getByRole("button", { name: "Confirm upgrade" }).click();
+    await expect(nextWeek.getByText("Manual 2× · was 1.5×")).toBeVisible();
+    await nextWeek.getByRole("button", { name: /Restore original rate for/ }).click();
+    await expect(dialog).toContainText("2× → 1.5×");
+    await dialog.getByRole("button", { name: "Confirm restore" }).click();
+    await expect(nextWeek.getByRole("button", { name: "Upgrade week to 2×" })).toBeVisible();
+    expect((await load()).find(e => e.id === adjacent.id)).toMatchObject({
+      status: "draft", pay_pence: adjacent.pay_pence, work_date: adjacent.work_date,
+    });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await week().getByRole("button", { name: "Submit week", exact: true }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Submit 6 entries", exact: true }).click();
     await expect(week().getByText("Submitted: 6", { exact: true })).toBeVisible();
