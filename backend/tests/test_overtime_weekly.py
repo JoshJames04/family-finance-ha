@@ -572,7 +572,7 @@ def test_weekly_approval_keeps_each_side_of_configured_cutoff_in_its_payroll(cli
 
 
 @pytest.mark.parametrize("method", ["post", "patch"])
-@pytest.mark.parametrize("hours,stored", [("2.555", "2.56"), ("2.675", "2.67")])
+@pytest.mark.parametrize("hours,stored", [("0.005", "0.01"), ("2.555", "2.56"), ("2.675", "2.67")])
 def test_fresh_week_snapshot_accepts_existing_three_decimal_hours(
     client, scope, method, hours, stored
 ):
@@ -610,3 +610,16 @@ def test_deleted_highest_id_reuse_cannot_replay_old_week_snapshot(client, scope)
     assert replacement["revision"] != first["revision"]
     assert weekly(client, scope, [first]).status_code == 409
     assert weekly(client, scope, rows(client, scope)).status_code == 200
+
+
+@pytest.mark.parametrize("method", ["post", "patch"])
+def test_overtime_hours_must_stay_positive_when_stored(client, scope, method):
+    h, eid = scope
+    path = f"/api/v1/employments/{eid}/overtime-entries"
+    if method == "patch":
+        initial = create(client, scope, status="approved")
+        path += f"/{initial['id']}"
+    before = rows(client, scope)
+    response = client.request(method, path, headers=h, json={"work_date": MONDAY, "hours": "0.001"})
+    assert response.status_code == 409, response.text
+    assert rows(client, scope) == before

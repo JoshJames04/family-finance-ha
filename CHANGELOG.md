@@ -11,9 +11,31 @@ release pipeline (multi-arch GHCR image + GitHub release).
 
 ## [Unreleased]
 
+## [1.7.1]
+
+### Added
+
 - Preview, apply and undo double time on one overtime entry or a Monday–Sunday
   sheet. Keep original rates, approvals and pay-month moves. Approved changes
   refresh payroll and linked estimates automatically (#704).
+
+### Fixed
+
+- Show the exact saved multiplier in the overtime table. Reject entries and
+  edits that would round down to zero hours and preserve the original entry
+  when an edit fails (#708).
+- Keep transaction dates and Forecast month headings correct when viewing
+  the app west of UTC (#710).
+- Build the web bundle without emulating Node when packaging the ARM64
+  add-on (#711).
+- Fail release checks on incomplete restore reports and enforce backup integrity
+  and dataset checks even under optimised Python (#712).
+- Close each readiness probe’s temporary database connection immediately,
+  including when a check fails (#714).
+
+### Changed
+
+- Update the Lucide React icon library to 1.93.0 (#703).
 
 ## [1.7.0]
 

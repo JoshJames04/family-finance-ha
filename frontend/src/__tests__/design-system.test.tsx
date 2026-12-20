@@ -41,6 +41,8 @@ describe("formatGBP / dates", () => {
     );
   });
   it("renders an em dash for unparseable input", () => {
+    expect(formatDate("2027-02-29")).toBe("—");
+    expect(formatDate("2028-02-29")).toBe("29/02/2028");
     expect(formatDate("not-a-date")).toBe("—");
     expect(formatDateTime("")).toBe("—");
   });

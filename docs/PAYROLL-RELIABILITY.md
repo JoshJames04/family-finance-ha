@@ -132,6 +132,10 @@ on small screens. The year selector covers all employers. Monthly totals use the
 statutory payroll pay month, not the beginning of a cutoff earning window. Add run
 is no longer a routine action; optional payslip checking remains available when
 independent evidence needs recording or correction.
+The week table shows the exact saved multiplier, including rates with up to four
+decimal places. Overtime hours are stored to two decimal places. An entry or
+edit that would round to zero hours is rejected before changing any forecast.
+
 Overtime detail combines recorded hours at the same hourly rate for all payroll
 years, while different rates and partial actuals stay separate. It sums the stored
 line amounts without recalculating pay or changing original payslip components.

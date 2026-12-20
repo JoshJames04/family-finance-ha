@@ -72,6 +72,13 @@ def entry_pay_pence(entry: OvertimeEntry) -> int:
     return entry.pay_pence
 
 
+def _validate_hours(hours: Decimal) -> None:
+    # Numeric(5, 2) stores hundredths. Keep existing fractional inputs that
+    # round to a positive duration, including the half-hundredth boundary.
+    if hours < Decimal("0.005"):
+        raise PayrollError("overtime hours must round to at least 0.01")
+
+
 def create_entry(
     session: Session, employment: Employment, *,
     work_date: date, hours: Decimal,
@@ -83,8 +90,7 @@ def create_entry(
 ) -> OvertimeEntry:
     """New draft entry; resolves day type + multiplier, snapshots the
     hourly rate effective on the work date."""
-    if hours <= 0:
-        raise PayrollError("overtime hours must be positive")
+    _validate_hours(hours)
     dt = day_type or day_type_for(work_date, holidays)
     mult = (multiplier_bps if multiplier_bps is not None
             else multipliers(employment)[dt])
@@ -236,11 +242,11 @@ def update_entry(
         raise PayrollError("Restore the original rate before changing the date or multiplier.")
     if entry.deferred_to and work_date is not None and work_date != entry.work_date:
         raise PayrollError("Undo the pay month move before changing the work date.")
+    if hours is not None:
+        _validate_hours(hours)
     if entry.status is OvertimeStatus.approved:
         invalidate_forecasts(entry)
     if hours is not None:
-        if hours <= 0:
-            raise PayrollError("overtime hours must be positive")
         entry.hours = hours
     date_moved = False
     if work_date is not None and work_date != entry.work_date:

@@ -51,3 +51,33 @@ def test_app_refuses_to_start_on_unreachable_db(tmp_path: Path) -> None:
     with pytest.raises(sqlalchemy.exc.OperationalError), \
             TestClient(create_app(settings)):
         pass
+
+
+def test_readiness_releases_connections_on_success_and_failure(tmp_path: Path, monkeypatch) -> None:
+    import sqlalchemy as sa
+
+    from app.core.health import database_check
+
+    create = sa.create_engine
+    calls = []
+    fail = False
+
+    def probe_engine(*args, **kwargs):
+        engine = create(*args, **kwargs)
+        sa.event.listen(engine, "connect", lambda *_: calls.append("open"))
+        sa.event.listen(engine, "close", lambda *_: calls.append("close"))
+
+        def before_query(*_):
+            if fail:
+                raise RuntimeError("synthetic ping failure")
+
+        sa.event.listen(engine, "before_cursor_execute", before_query)
+        return engine
+
+    monkeypatch.setattr(sa, "create_engine", probe_engine)
+    url = f"sqlite:///{(tmp_path / 'health.db').as_posix()}"
+    for fail in (False, True, False):
+        calls.clear()
+        result = database_check(url)
+        assert result.ok is not fail
+        assert calls == ["open", "close"]
