@@ -84,6 +84,13 @@ tax corrections, loan attribution, and seasonal actual versus committed budgets.
   Rejected and previously moved entries are skipped. Use **Undo week move** or
   the individual undo button to restore the usual allocation. Only approved
   hours affect pay. Protected payroll blocks the whole move.
+  Choose **2×** on one entry or **Upgrade week to 2×** to preview double
+  time. The confirmation shows gross pay before and after, hours, dates and
+  pay months. Rejected entries and rates already at 2× or above are skipped.
+  **Restore original rate** on a row or **Restore original rates** on a week
+  returns eligible manual overrides to their exact previous multipliers,
+  including entries already moved to another pay month. Only approved entries
+  change payroll. Restore the rate before changing the date or deleting a row.
 - **Banking** — read-only sync with Starling or a [UK bank or credit card via Open Banking](docs/SECURITY.md#another-uk-bank-optional). Duplicate
   detection, automatic categorisation and reconciliation share a common pipeline. Categories resolve
   automatically: matched bills inherit their commitment's category, the

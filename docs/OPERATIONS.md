@@ -20,7 +20,7 @@ admin profile automatically (no setup wizard needed).
 | Probe | Endpoint | Meaning |
 |---|---|---|
 | Liveness | `GET /healthz` | Process is up — always 200 |
-| Readiness | `GET /readyz` | Component checks (db, migrations, boot); `degraded` → 503 with per-component detail |
+| Readiness | `GET /readyz` | Database, migrations and boot checks. The database probe closes its own connection on success or failure. Degraded readiness returns 503 with component details. |
 
 When the add-on shows "unhealthy": read the add-on Log first — the
 120 s healthcheck grace covers alembic migrations on big databases.

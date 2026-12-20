@@ -1060,7 +1060,36 @@ def delete_delivery(
 def _overtime_out(row: OvertimeEntry) -> schemas.OvertimeOut:
     data = schemas.OvertimeOut.model_validate(row)
     data.normal_month, data.next_month = overtime_month.months(row.employment, row.work_date)
+    target = overtime_month.rate_target(row)
+    if target is not None:
+        data.rate_change = schemas.OvertimeRatePreview(
+            multiplier_bps=target, pay_pence=row.pay_at(target),
+            pay_month=overtime_month.rate_month(row, data.normal_month),
+        )
     return data
+
+
+@router.post("/{emp_id}/overtime-rate")
+def adjust_overtime_rate(
+    emp_id: int, body: schemas.OvertimeRateIn, household: HouseholdDep,
+    session: SessionDep, actor: ActorDep,
+) -> list[schemas.OvertimeOut]:
+    employer = _get(session, household.id, emp_id)
+    with session.begin_nested():
+        changes = overtime_month.adjust_rate(
+            session, employer, revisions={item.id: item.revision for item in body.entries},
+            week_start=body.week_start, payday_rule=body.payday_rule, undo=body.undo,
+        )
+        for row, previous in changes:
+            emit(
+                session, household.id, actor,
+                "restore_overtime_rate" if body.undo else "double_time",
+                "overtime_entry", row.id,
+                {"employment_id": emp_id, "previous_multiplier_bps": previous,
+                 "multiplier_bps": row.multiplier_bps,
+                 "previous_pay_pence": row.pay_at(previous), "pay_pence": row.pay_pence},
+            )
+        return [_overtime_out(row) for row, _ in changes]
 
 
 @router.post("/{emp_id}/overtime-pay-month")

@@ -122,7 +122,7 @@ function EntryList({ employment, onEdit, onChanged }: {
       { path: { emp_id: employment.id } }),
     true, [employment.id]);
   const weeks = groupOvertimeWeeks(entries.data ?? []);
-  const [move, setMove] = useState<Move | null>(null);
+  const [change, setChange] = useState<Adjustment | null>(null);
   const [confirmation, setConfirmation] = useState<{ week: OvertimeWeek; action: WeekAction } | null>(null);
 
   const act = (e: Entry, action: string, label: string) =>
@@ -172,9 +172,17 @@ function EntryList({ employment, onEdit, onChanged }: {
               const rows = toMove(week, undo);
               if (!rows.length || rows.some(e => !e.normal_month || (!undo && !e.next_month))) return null;
               return <Button key={String(undo)} size="sm" className="min-h-11"
-                onClick={() => setMove({ rows, week, undo })}>
+                onClick={() => setChange({ kind: "month", rows, week, undo })}>
                 {undo ? <Undo2 /> : <CalendarArrowUp />}
                 {undo ? "Undo week move" : "Move week to next pay month"}
+              </Button>;
+            })}
+            {[false, true].map(undo => {
+              const rows = week.entries.filter(e => e.rate_change && (e.original_multiplier_bps != null) === undo);
+              if (!rows.length) return null;
+              return <Button key={`rate-${undo}`} size="sm" className="min-h-11"
+                onClick={() => setChange({ kind: "rate", rows, week, undo })}>
+                {undo && <Undo2 />}{undo ? "Restore original rates" : "Upgrade week to 2×"}
               </Button>;
             })}
           </div>}>
@@ -211,6 +219,9 @@ function EntryList({ employment, onEdit, onChanged }: {
               <tr key={e.id} className="border-b border-border last:border-0">
                 <td className="px-4 py-2.5 font-medium">
                   {formatSmartDate(e.work_date)}
+                  {e.original_multiplier_bps != null && (
+                    <span className="block text-xs text-accent">Manual 2× · was {rateLabel(e.original_multiplier_bps)}</span>
+                  )}
                   {e.deferred_to && <span className="block text-xs text-accent">Moved to {monthLabel(e.deferred_to)} pay</span>}
                   {e.notes && !e.notes.startsWith("{") && (
                     <span className="block text-[11.5px] font-normal text-fg-subtle">{e.notes}</span>
@@ -228,11 +239,19 @@ function EntryList({ employment, onEdit, onChanged }: {
                 <td className="px-3"><Badge tone={STATUS_TONE[e.status]}>{e.status}</Badge></td>
                 <td className="pr-4">
                   <div className="flex items-center justify-end gap-0.5">
+                    {e.rate_change && (
+                      <Button variant="ghost" size="sm" className="min-h-11 min-w-11"
+                        title={e.original_multiplier_bps ? "Restore original rate" : "Upgrade to 2×"}
+                        aria-label={(e.original_multiplier_bps ? "Restore original rate for " : "Upgrade to 2× for ") + weekDate(e.work_date)}
+                        onClick={() => setChange({ kind: "rate", rows: [e], undo: !!e.original_multiplier_bps })}>
+                        {e.original_multiplier_bps ? <><Undo2 />Rate</> : "2×"}
+                      </Button>
+                    )}
                     {e.normal_month && (e.deferred_to || (e.next_month && e.status !== "rejected")) && (
                       <Button variant="ghost" size="icon-sm" className="min-h-11 min-w-11"
                         title={e.deferred_to ? "Undo pay month move" : "Move to next pay month"}
                         aria-label={(e.deferred_to ? "Restore original pay month for " : "Move to next pay month for ") + weekDate(e.work_date)}
-                        onClick={() => setMove({ rows: [e], undo: !!e.deferred_to })}>
+                        onClick={() => setChange({ kind: "month", rows: [e], undo: !!e.deferred_to })}>
                         {e.deferred_to ? <Undo2 /> : <CalendarArrowUp />}
                       </Button>
                     )}
@@ -267,7 +286,8 @@ function EntryList({ employment, onEdit, onChanged }: {
                       </Button>
                     )}
                     <Button variant="ghost" size="icon-sm"
-                      disabled={!!e.deferred_to} title={e.deferred_to ? "Undo the move before deleting" : undefined}
+                      disabled={!!e.deferred_to || !!e.original_multiplier_bps}
+                      title={e.original_multiplier_bps ? "Restore the original rate before deleting" : e.deferred_to ? "Undo the move before deleting" : undefined}
                       className="min-h-11 min-w-11"
                       aria-label={`Delete entry from ${formatSmartDate(e.work_date)}`}
                       onClick={() => remove(e)}>
@@ -282,8 +302,8 @@ function EntryList({ employment, onEdit, onChanged }: {
         </div>
         </Panel>
       ))}
-      {move && <PayMonthDialog move={move} employment={employment}
-        onClose={() => setMove(null)} onChanged={onChanged} />}
+      {change && <AdjustmentDialog change={change} employment={employment}
+        onClose={() => setChange(null)} onChanged={onChanged} />}
       {confirmation && <WeekConfirmation key={`${confirmation.week.start}:${confirmation.action}`}
         employmentId={employment.id} week={confirmation.week} action={confirmation.action}
         onClose={() => setConfirmation(null)} onChanged={onChanged} />}
@@ -292,7 +312,7 @@ function EntryList({ employment, onEdit, onChanged }: {
   );
 }
 
-type Move = { rows: Entry[]; week?: OvertimeWeek; undo: boolean };
+type Adjustment = { kind: "month" | "rate"; rows: Entry[]; week?: OvertimeWeek; undo: boolean };
 
 function monthLabel(value: string | null | undefined) {
   return value ? formatMonthShort(value.slice(0, 7) + "-15") + " " + value.slice(0, 4) : "";
@@ -302,28 +322,78 @@ function toMove(week: OvertimeWeek, undo: boolean) {
   return week.entries.filter(e => undo ? !!e.deferred_to : !e.deferred_to && e.status !== "rejected");
 }
 
-function PayMonthDialog({ move, employment, onClose, onChanged }: {
-  move: Move; employment: Employment; onClose: () => void; onChanged: () => void;
+function rateLabel(bps: number) {
+  return `${bps / 10000}×`;
+}
+
+function RatePreview({ rows }: { rows: Entry[] }) {
+  const hours = rows.reduce((sum, row) => sum + Math.round(Number(row.hours) * 100), 0) / 100;
+  const original = rows.reduce((sum, row) => sum + row.pay_pence, 0);
+  const revised = rows.reduce((sum, row) => sum + row.rate_change!.pay_pence, 0);
+  return <>
+    <p className="text-sm font-medium">{rows.length} {rows.length === 1 ? "entry" : "entries"} · {hours}h</p>
+    <dl className="mt-3 grid gap-1.5 rounded-lg border border-border p-3 text-sm">
+      <div className="flex justify-between"><dt>Original gross</dt><dd><Money pence={original} /></dd></div>
+      <div className="flex justify-between"><dt>Revised gross</dt><dd><Money pence={revised} /></dd></div>
+      <div className="flex justify-between border-t border-border pt-2 font-semibold">
+        <dt>Gross difference</dt><dd>{revised > original && "+"}<Money pence={revised - original} /></dd>
+      </div>
+    </dl>
+    <ul className="my-3 divide-y divide-border text-sm">
+      {rows.map(e => {
+        const next = e.rate_change!;
+        return <li className="py-2" key={e.id}>
+          <div className="flex flex-wrap justify-between gap-x-2 font-medium">
+            <span>{weekDate(e.work_date)} · {e.hours}h</span>
+            <span>{rateLabel(e.multiplier_bps)} → {rateLabel(next.multiplier_bps)}</span>
+          </div>
+          <div className="flex flex-wrap justify-between gap-x-2 text-[13px] text-fg-muted">
+            <span>{next.pay_month ? monthLabel(next.pay_month) + " pay" : "Pay month unset"} · {e.status}</span>
+            <span><Money pence={e.pay_pence} /> → <Money pence={next.pay_pence} /></span>
+          </div>
+        </li>;
+      })}
+    </ul>
+    <p className="text-[13px] text-fg-muted">Only the entries shown will change. Pay months and approvals stay the same.
+      Only approved hours affect your forecast.</p>
+  </>;
+}
+
+function AdjustmentDialog({ change, employment, onClose, onChanged }: {
+  change: Adjustment; employment: Employment; onClose: () => void; onChanged: () => void;
 }) {
-  const { rows, week, undo } = move;
+  const { rows, week, undo } = change;
+  const rate = change.kind === "rate";
+  const title = rate
+    ? (undo ? (week ? "Restore original rates" : "Restore original rate") : (week ? "Upgrade week to 2×" : "Upgrade to 2×"))
+    : (undo ? "Restore original pay month" : "Move to next pay month");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const busy = useRef(false);
   const confirm = async () => {
-    if (busy.current || !employment.payday_rule) return;
+    if (busy.current) return;
     busy.current = true;
     setSaving(true);
     try {
-      await api.post("/api/v1/employments/{emp_id}/overtime-pay-month", {
-        path: { emp_id: employment.id },
-        body: { week_start: week?.start ?? null, undo, payday_rule: employment.payday_rule,
-          entries: rows.map(({ id, revision }) => ({ id, revision })) },
-      });
-      toast.success(undo ? "Original pay month restored" : "Overtime moved to the next pay month");
+      const path = { emp_id: employment.id };
+      const body = { week_start: week?.start ?? null, undo,
+        entries: rows.map(({ id, revision }) => ({ id, revision })) };
+      if (rate) {
+        await api.post("/api/v1/employments/{emp_id}/overtime-rate", {
+          path, body: { ...body, payday_rule: employment.payday_rule ?? null },
+        });
+        toast.success(undo ? "Original overtime rates restored" : "Double time applied");
+      } else {
+        if (!employment.payday_rule) throw new Error("Check the payroll settings first.");
+        await api.post("/api/v1/employments/{emp_id}/overtime-pay-month", {
+          path, body: { ...body, payday_rule: employment.payday_rule },
+        });
+        toast.success(undo ? "Original pay month restored" : "Overtime moved to the next pay month");
+      }
       onClose();
       onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not move overtime.");
+      setError(err instanceof Error ? err.message : "Could not adjust overtime.");
     } finally {
       busy.current = false;
       setSaving(false);
@@ -331,15 +401,16 @@ function PayMonthDialog({ move, employment, onClose, onChanged }: {
   };
   const total = rows.reduce((sum, e) => sum + e.pay_pence, 0);
   return <Dialog open onOpenChange={open => { if (!open && !busy.current) onClose(); }}
-    title={undo ? "Restore original pay month" : "Move to next pay month"}
+    title={title}
     description={week ? `Week ${week.number}, ${week.year} · ${employment.employer}` : employment.employer}
     footer={<div className="flex flex-wrap justify-end gap-2">
       <Button disabled={saving} onClick={onClose}>Cancel</Button>
       {error ? <Button onClick={() => { onClose(); onChanged(); }}>Refresh overtime</Button>
         : <Button variant="primary" disabled={saving} onClick={() => void confirm()}>
-          {saving ? "Saving…" : undo ? "Restore pay month" : "Confirm move"}
+          {saving ? "Saving…" : rate ? (undo ? "Confirm restore" : "Confirm upgrade") : undo ? "Restore pay month" : "Confirm move"}
         </Button>}
     </div>}>
+    {rate ? <RatePreview rows={rows} /> : <>
     <p className="text-sm font-medium">{rows.length} {rows.length === 1 ? "entry" : "entries"} · <Money pence={total} /> gross</p>
     <ul className="my-3 divide-y divide-border text-sm">
       {rows.map(e => <li className="flex flex-wrap items-center justify-between gap-x-3 py-2" key={e.id}>
@@ -352,6 +423,7 @@ function PayMonthDialog({ move, employment, onClose, onChanged }: {
     {week && rows.length < week.entries.length && <p className="mt-2 text-[13px] text-fg-muted">
       {undo ? "Only previously moved entries are shown." : "Rejected and already moved entries are excluded."}
     </p>}
+    </>}
     {error && <p role="alert" className="mt-3 text-sm text-negative">{error}</p>}
   </Dialog>;
 }
@@ -464,7 +536,9 @@ function EntryDialog({ employment, existing, onOpenChange, onSaved }: {
   return (
     <Dialog open onOpenChange={onOpenChange}
       title={`${existing ? "Edit" : "New"} overtime — ${employment.employer}`}
-      description={existing && existing.status !== "draft"
+      description={existing?.original_multiplier_bps
+        ? "Double time stays in place. Restore the original rate to change the date. Saving returns this entry to draft."
+        : existing && existing.status !== "draft"
         ? "Saving returns this entry to draft so it can be re-approved. Rate and day type re-derive from the date."
         : "The day type, rate and multiplier are worked out from the date — weekends and bank holidays included."}
       footer={<>
@@ -477,7 +551,7 @@ function EntryDialog({ employment, existing, onOpenChange, onSaved }: {
       <form id="ff-overtime" onSubmit={submit} className="grid gap-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Date worked">{(id) => (
-            <Input id={id} autoFocus required type="date" value={date}
+            <Input id={id} autoFocus required type="date" disabled={!!existing?.original_multiplier_bps} value={date}
               onChange={(e) => setDate(e.target.value)} />
           )}</Field>
           <Field label="Hours" hint="Up to 24 — e.g. 4 or 2.5.">{(id) => (

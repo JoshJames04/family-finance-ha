@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 1.7.1
+
+- Preview, apply and undo double time on one overtime entry or a Monday–Sunday
+  sheet. Keep original rates, approvals and pay-month moves. Approved changes
+  refresh payroll and linked estimates automatically (#704).
+
+- Show the exact saved multiplier in the overtime table. Reject entries and
+  edits that would round down to zero hours and preserve the original entry
+  when an edit fails (#708).
+- Keep transaction dates and Forecast month headings correct when viewing
+  the app west of UTC (#710).
+- Build the web bundle without emulating Node when packaging the ARM64
+  add-on (#711).
+- Release temporary database connections when readiness checks finish (#714).
+
 ## 1.7.0
 
 - Refresh fonts, icons and frontend build and test dependencies (#696).

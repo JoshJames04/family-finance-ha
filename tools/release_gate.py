@@ -60,7 +60,8 @@ def check_restore() -> tuple[str, str]:
     import verify_restore  # noqa: E402
     with tempfile.TemporaryDirectory() as tmp:
         result = verify_restore.verify_restore_cycle(Path(tmp))
-    ok = all(v is True or isinstance(v, int) for v in result.values())
+    counts = (result.get("tables"), result.get("rows"))
+    ok = result.get("ok") is True and all(type(n) is int and n > 0 for n in counts)
     return (PASS if ok else FAIL, json.dumps(result))
 
 

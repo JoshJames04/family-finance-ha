@@ -34,7 +34,7 @@ function stub(initial: Row[], failStatus = 0, beforeWrite?: () => Promise<void>)
       return Response.json({ week_start: "2026-11-02", week_end: "2026-11-08", action,
         updated_count: payload.entries.length });
     }
-    if (method === "POST" && url.includes("/overtime-pay-month")) {
+    if (method === "POST" && (url.includes("/overtime-pay-month") || url.includes("/overtime-rate"))) {
       return failStatus ? Response.json({ detail: "Refresh" }, { status: failStatus }) : Response.json(rows);
     }
     if (method === "PATCH") {
@@ -55,6 +55,50 @@ const writes = (calls: Call[]) => calls.filter(c => c.method === "POST");
 
 describe("weekly overtime workflow", () => {
   afterEach(cleanup);
+
+  it("previews only eligible rates and pay months and cancels without a write", async () => {
+    const next = { multiplier_bps: 20000, pay_month: "2026-11-01", pay_pence: 2500 };
+    const a = { ...row(1, "submitted"), rate_change: next };
+    const b = { ...row(2, "approved", "2026-11-07"), deferred_to: "2026-12-01",
+      rate_change: { ...next, pay_month: "2026-12-01" } };
+    const { calls } = stub([a, b, row(3, "rejected"), { ...row(4), multiplier_bps: 25000 }]);
+    show();
+    const user = userEvent.setup();
+    const week = await screen.findByRole("button", { name: "Upgrade week to 2×" });
+    await user.click(week);
+    const dialog = await screen.findByRole("dialog");
+    for (const value of ["2 entries", "2.5h", "Nov 2026 pay", "Dec 2026 pay", "1.5× → 2×",
+      "£37.50", "£50.00", "+£12.50"]) expect(dialog.textContent).toContain(value);
+    expect(within(dialog).getAllByRole("listitem")).toHaveLength(2);
+    await user.click(within(dialog).getByText("Cancel"));
+    expect(writes(calls)).toHaveLength(0);
+    await user.click(week);
+    await user.click(await screen.findByRole("button", { name: "Confirm upgrade" }));
+    await waitFor(() => expect(writes(calls)).toHaveLength(1));
+    expect(writes(calls)[0]!.url).toContain("/employments/1/overtime-rate");
+    expect(writes(calls)[0]!.body).toEqual({ undo: false, week_start: "2026-11-02",
+      payday_rule: EMP.payday_rule, entries: [a,b].map(({id,revision}) => ({id,revision})) });
+  });
+
+  it("marks a manual rate and previews exact restoration with a stale conflict", async () => {
+    const entry = { ...row(1), original_multiplier_bps: 15327, multiplier_bps: 20000, pay_pence: 2500,
+      rate_change: { multiplier_bps: 15327, pay_month: "2026-11-01", pay_pence: 1915 } };
+    const { calls } = stub([entry], 409);
+    show();
+    const user = userEvent.setup();
+    expect(await screen.findByText("Manual 2× · was 1.5327×")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Restore original rates" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Upgrade week to 2×" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /Restore original rate for/ }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("2× → 1.5327×")).toBeTruthy();
+    await user.click(dialog.getByText("Confirm restore"));
+    expect(await dialog.findByRole("alert")).toBeTruthy();
+    expect(dialog.getByText("Refresh overtime")).toBeTruthy();
+    expect(writes(calls)[0]!.body).toMatchObject({ undo: true, week_start: null,
+      entries: [{ id: 1, revision: entry.revision }] });
+  });
+
 
   it("confirms each pay month separately, skips rejected and previously moved hours", async () => {
     const a = { ...row(1, "approved", "2026-12-15"), normal_month: "2026-12-01", next_month: "2027-01-01" };

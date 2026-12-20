@@ -144,27 +144,32 @@ def verify_restore_cycle(workdir: Path) -> dict[str, int | bool]:
     url = f"sqlite:///{db_path.as_posix()}"
     upgrade_head(url)
     engine = create_app_engine(url)
-    factory = sessionmaker(bind=engine)
-    with factory() as s:
-        seed(s)
-    before = dump_all(engine)
-    n_rows = sum(len(r) for r in before.values())
+    try:
+        factory = sessionmaker(bind=engine)
+        with factory() as s:
+            seed(s)
+        before = dump_all(engine)
+        n_rows = sum(len(r) for r in before.values())
 
-    snap = backup.create_snapshot(engine, workdir / "backups")
-    assert backup.verify_snapshot(snap), f"integrity_check: {snap}"
-    engine.dispose()
+        snap = backup.create_snapshot(engine, workdir / "backups")
+        if not backup.verify_snapshot(snap):
+            raise RuntimeError(f"integrity_check: {snap}")
+    finally:
+        engine.dispose()
     db_path.unlink()  # wipe
     backup.restore_from(snap, db_path)
 
     engine2 = create_app_engine(url)
     try:
-        assert integrity_check(engine2), "integrity_check post-restore"
+        if not integrity_check(engine2):
+            raise RuntimeError("integrity_check post-restore")
         after = dump_all(engine2)
     finally:
         engine2.dispose()
 
-    diffs = [t for t in before if before[t] != after.get(t)]
-    assert not diffs, f"dataset mismatch in tables: {diffs}"
+    diffs = sorted(t for t in before.keys() | after.keys() if before.get(t) != after.get(t))
+    if diffs:
+        raise RuntimeError(f"dataset mismatch in tables: {diffs}")
     return {"tables": len(before), "rows": n_rows, "ok": True}
 
 
