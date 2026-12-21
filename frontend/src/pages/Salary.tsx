@@ -774,12 +774,40 @@ function EmployerDetail({ employment: e, ending, endDate, setEndDate,
 /** Edit an employment's own details — name, contracted hours and
  * end date (clearable, e.g. resuming after a mistaken end). Salary
  * figures stay in the dated revision history above. */
+type SalaryPolicy = "annual_daily" | "equal_monthly";
+type RoundingMethod = "per_entry" | "by_rate";
+
+function CalculationFields({ salary, rounding, onSalary, onRounding }: {
+  salary: SalaryPolicy; rounding: RoundingMethod;
+  onSalary: (value: SalaryPolicy) => void; onRounding: (value: RoundingMethod) => void;
+}) {
+  return <>
+    <Field label="Salary calculation" hint="Choose the method used by your employer.">{id => (
+      <Select id={id} value={salary} onChange={ev => onSalary(ev.target.value as SalaryPolicy)}>
+        <option value="annual_daily">Annual salary / 365 days (existing method)</option>
+        <option value="equal_monthly">Equal monthly instalments (annual / 12)</option>
+      </Select>
+    )}</Field>
+    <Field label="Overtime rounding method"
+      hint={rounding === "by_rate"
+        ? "Combine approved hours at each exact rate per pay period. Round each total to the nearest penny, with half pennies rounded up."
+        : "Drop fractions of a penny on each entry before adding them up."}>{id => (
+      <Select id={id} value={rounding} onChange={ev => onRounding(ev.target.value as RoundingMethod)}>
+        <option value="per_entry">Per entry (existing method)</option>
+        <option value="by_rate">Aggregated by hourly rate</option>
+      </Select>
+    )}</Field>
+    <p className="text-xs text-fg-muted">Changes update open forecasts automatically. Protected payroll stays unchanged.</p>
+  </>;
+}
+
 function EditEmploymentDialog({ employment: e, onOpenChange, onSaved }: {
   employment: Employment;
   onOpenChange: (o: boolean) => void;
   onSaved: () => void;
 }) {
   const [employer, setEmployer] = useState(e.employer);
+  const [rounding, setRounding] = useState<RoundingMethod>(e.overtime_rounding ?? "per_entry");
   const [hours, setHours] = useState(String(e.contracted_hours));
   const [salaryPolicy, setSalaryPolicy] = useState<"annual_daily" | "equal_monthly">(e.salary_policy === "equal_monthly" ? "equal_monthly" : "annual_daily");
   const [endDate, setEndDate] = useState(e.end_date ?? "");
@@ -804,6 +832,7 @@ function EditEmploymentDialog({ employment: e, onOpenChange, onSaved }: {
         employer: employer.trim(),
         contracted_hours: hours,
         salary_policy: salaryPolicy,
+        overtime_rounding: rounding,
         end_date: endDate || null,
         payday_rule: paydayRule || null,
         paid_into_account_id: paidInto ? Number(paidInto) : null,
@@ -857,12 +886,8 @@ function EditEmploymentDialog({ employment: e, onOpenChange, onSaved }: {
         </div>
         <SharePaymentPicker value={sharePaymentMethod} onChange={setSharePaymentMethod} />
 
-        <Field label="Salary calculation" hint="Changing this affects forecasts only. Choose the method used by your employer.">{id => (
-          <Select id={id} value={salaryPolicy} onChange={ev => setSalaryPolicy(ev.target.value as "annual_daily" | "equal_monthly")}>
-            <option value="annual_daily">Annual salary / 365 days (existing method)</option>
-            <option value="equal_monthly">Equal monthly instalments (annual / 12)</option>
-          </Select>
-        )}</Field>
+        <CalculationFields salary={salaryPolicy} rounding={rounding}
+          onSalary={setSalaryPolicy} onRounding={setRounding} />
         <PaydayPicker value={paydayRule} onChange={setPaydayRule} />
         <Field label="Paid into"
           hint="The account salary lands in — required for paydays to appear in that account's forecast.">{(id) => (
@@ -1458,6 +1483,8 @@ function AddEmploymentDialog({ open, onOpenChange, profiles, employments, onSave
 }) {
   const [profileId, setProfileId] = useState("");
   const [employer, setEmployer] = useState("");
+  const [salaryPolicy, setSalaryPolicy] = useState<SalaryPolicy>("annual_daily");
+  const [rounding, setRounding] = useState<RoundingMethod>("per_entry");
   const [hours, setHours] = useState("37.5");
   const [pounds, setPounds] = useState("");
   const [initialShares, setInitialShares] = useState("0");
@@ -1502,7 +1529,8 @@ function AddEmploymentDialog({ open, onOpenChange, profiles, employments, onSave
         jurisdiction: "england_wales",
         ni_category: "A",
         student_loan_plan: "none",
-        salary_policy: "annual_daily",
+        salary_policy: salaryPolicy,
+        overtime_rounding: rounding,
         pension_mode: "none",
         pension_employee_bps: 0,
         pension_fixed_pence: 0,
@@ -1589,6 +1617,8 @@ function AddEmploymentDialog({ open, onOpenChange, profiles, employments, onSave
             onChange={(e) => setEffDate(e.target.value)} />
         )}</Field>
         <SharePaymentPicker value={sharePaymentMethod} onChange={setSharePaymentMethod} />
+        <CalculationFields salary={salaryPolicy} rounding={rounding}
+          onSalary={setSalaryPolicy} onRounding={setRounding} />
         <PaydayPicker value={paydayRule} onChange={setPaydayRule} />
         <Field label="Paid into"
           hint="The account salary lands in — required for paydays to appear in that account's forecast.">{(id) => (

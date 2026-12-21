@@ -140,6 +140,23 @@ Overtime detail combines recorded hours at the same hourly rate for all payroll
 years, while different rates and partial actuals stay separate. It sums the stored
 line amounts without recalculating pay or changing original payslip components.
 
+## Matching an employer's overtime rounding
+
+Check the hours, pay cutoff, deferred entries and multipliers first. If
+the employer totals hours by exact effective rate, choose **Aggregated by
+hourly rate** on that employer. Two separate hours at £18.525 earn £37.05.
+One row receives the extra penny so the approved rows add up. The largest
+fraction wins, then the earlier work date, then the lower entry ID. A week
+can span two pay periods and a pay period can span several weeks.
+
+Check the approved pay month and the overtime line in Salary. Approvals,
+rate changes and moves can redistribute a penny to another week. Check the
+gross change in the preview. Submitted and draft rows are estimates until
+approved. Changing back to **Per entry** restores the original calculation
+when other inputs are unchanged. Both changes refresh eligible payroll
+automatically. Reconciled runs retain their original policy. Keep any
+review warning about missing payroll evidence separate from rounding.
+
 ## Five local manual checks
 
 1. **Automatic overtime:** select the test employer's payroll year. Approve a draft

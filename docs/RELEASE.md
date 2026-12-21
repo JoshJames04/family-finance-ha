@@ -47,6 +47,10 @@ Bills and Subscriptions payment-account filters before completing the
 remaining **1.6.0** work. The patch exception applies only to that batch.
 The general versioning rules apply to later releases.
 
+The owner selected **1.7.2** for the optional employer overtime rounding
+method (#716). Existing employers keep per-entry truncation. This patch
+version exception applies only to this release.
+
 ## Changelog rules
 
 `CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/):

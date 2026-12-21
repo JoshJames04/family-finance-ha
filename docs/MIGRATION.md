@@ -287,3 +287,11 @@ is empty until the first manual upgrade. Rollback refuses to discard a
 saved original rate. Undo active overrides first when payroll protection
 allows it. If a rate is already protected, preserve the database and use a
 verified pre-upgrade backup for a planned rollback.
+
+### 0089 — employer overtime rounding
+
+Upgrade assigns every existing employer the per-entry method. Existing
+payroll snapshots without a method keep that meaning. To downgrade, first
+return opted-in employers to Per entry and check their open forecasts.
+Downgrade refuses to discard an active selection. Take a backup first and
+retain it for historical calculations that require the newer engine.

@@ -253,6 +253,10 @@ describe("Salary", () => {
     const [addBtn] = await screen.findAllByRole("button", { name: "Add employer" });
     await user.click(addBtn!);
     await user.type(screen.getByLabelText("Employer"), "New Corp");
+    const rounding = screen.getByLabelText("Overtime rounding method") as HTMLSelectElement;
+    expect(rounding.value).toBe("per_entry");
+    await user.selectOptions(rounding, "by_rate");
+    await user.selectOptions(screen.getByLabelText("Salary calculation"), "equal_monthly");
     await user.type(screen.getByLabelText(/Annual salary/), "30000");
     await user.clear(screen.getByLabelText("Initial shares owned"));
     await user.type(screen.getByLabelText("Initial shares owned"), "250.125");
@@ -266,6 +270,9 @@ describe("Salary", () => {
       const employment = calls.find((x) =>
         x.method === "POST" && x.url.endsWith("/employments"));
       expect(employment).toBeDefined();
+      expect(JSON.parse(employment!.body)).toMatchObject({
+        overtime_rounding: "by_rate", salary_policy: "equal_monthly",
+      });
       expect(JSON.parse(employment!.body).initial_salary).toBe("30000");
       expect(JSON.parse(employment!.body).initial_shares_owned).toBe("250.125");
       expect(JSON.parse(employment!.body).share_payment_method).toBe("payroll_noncash");
@@ -334,6 +341,8 @@ describe("Payroll cutoff", () => {
     const user = userEvent.setup();
     open();
     await user.click(await screen.findByLabelText("Edit Acme Ltd"));
+    const rounding = screen.getByLabelText("Overtime rounding method") as HTMLSelectElement;
+    await user.selectOptions(rounding, "by_rate");
     const cutoff = screen.getByLabelText("Payroll cutoff day") as HTMLInputElement;
     expect(cutoff.value).toBe("14");
     await user.selectOptions(screen.getByLabelText("Payday"), "nth_weekday");
@@ -344,6 +353,7 @@ describe("Payroll cutoff", () => {
     await waitFor(() => {
       const call = calls.find(c => c.method === "PATCH" && c.url.endsWith("/employments/1"));
       expect(call).toBeDefined();
+      expect(JSON.parse(call!.body).overtime_rounding).toBe("by_rate");
       expect(JSON.parse(JSON.parse(call!.body).payday_rule).cutoff_day).toBe(18);
     });
   });

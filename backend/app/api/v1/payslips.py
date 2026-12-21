@@ -23,6 +23,7 @@ from app.domain import financial_events, notifications, outbox, payrun, payslips
 from app.domain import overtime as overtime_domain
 from app.domain import payroll as payroll_domain
 from app.domain.overtime_findings import Candidate, PayslipLine, match_lines
+from app.domain.overtime_pay import saved_method
 from app.persistence.models import (
     Employment,
     NotificationKind,
@@ -425,6 +426,7 @@ def review_payslip(
             candidate_values,
             cutoff_start=run.period_start,
             cutoff_end=run.period_end,
+            by_rate=saved_method(run) == "by_rate",
         )
         extracted["overtime_findings"] = [
             json.loads(json.dumps(asdict(finding), default=str)) for finding in findings

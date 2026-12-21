@@ -21,7 +21,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.domain import outbox, pay_calendar, paydays, payroll_totals, tax
+from app.domain import outbox, overtime_pay, pay_calendar, paydays, payroll_totals, tax
 from app.domain import overtime as ot
 from app.domain import payroll as dom
 from app.domain.payroll import PayrollError
@@ -429,6 +429,7 @@ def generate(
     allow_stale_rules: bool = False,
     emit_event: bool = True,
     replacement_for: int | None = None,
+    protected_ids: set[int] | None = None,
     preview: SalaryPreview | None = None,
 ) -> PayrollRun:
     """Assemble a forecast run for a pay period."""
@@ -502,10 +503,12 @@ def generate(
             else dom.gross_for_period(session, employment.id, salary_start, salary_end, annual_rate)
         )
     overtime_groups: dict[Decimal, tuple[Decimal, int]] = {}
-    for entry in ot.approved_entries(session, employment.id, start, end):
+    approved = ot.approved_entries(session, employment.id, start, end)
+    allocated = overtime_pay.allocate(approved, employment.overtime_rounding)
+    for entry in approved:
         rate = Decimal(entry.hourly_rate_pence) * entry.multiplier_bps / Decimal(1_000_000)
         hours, pence = overtime_groups.get(rate, (Decimal(0), 0))
-        overtime_groups[rate] = (hours + entry.hours, pence + entry.pay_pence)
+        overtime_groups[rate] = (hours + entry.hours, pence + allocated[entry.id])
     ot_pay = sum(pence for _, pence in overtime_groups.values())
     planned = list(
         session.scalars(
@@ -662,6 +665,7 @@ def generate(
                 "ni_category": employment.ni_category,
                 "student_loan_plan": employment.student_loan_plan.value,
                 "salary_policy": employment.salary_policy,
+                "overtime_rounding": employment.overtime_rounding,
                 "ytd_taxable_pence": ytd_gross,
                 "ytd_tax_pence": ytd_tax,
                 "statutory_pay_date": statutory_date.isoformat(),
@@ -708,7 +712,7 @@ def generate(
         return run
     session.add(run)
     session.flush()
-    mark_later_forecasts_stale(session, run)
+    mark_later_forecasts_stale(session, run, protected_ids)
     if emit_event:
         _emit_transition(session, run, "generated")
     return run
@@ -815,7 +819,9 @@ def reconcile(
     return variances
 
 
-def mark_later_forecasts_stale(session: Session, run: PayrollRun) -> None:
+def mark_later_forecasts_stale(
+    session: Session, run: PayrollRun, protected_ids: set[int] | None = None
+) -> None:
     payday = effective_pay_date(run.employment, run)
     for later in session.scalars(
         select(PayrollRun).where(
@@ -823,6 +829,10 @@ def mark_later_forecasts_stale(session: Session, run: PayrollRun) -> None:
             PayrollRun.status == PayrollRunStatus.forecast,
         )
     ):
+        # A temporary replacement must not invalidate downstream payroll
+        # that this rebuild cannot edit (actuals, overrides or bank matches).
+        if protected_ids and later.id in protected_ids:
+            continue
         if effective_pay_date(run.employment, later) > payday:
             later.forecast_stale = True
 
@@ -869,7 +879,10 @@ def correct(session: Session, run: PayrollRun) -> PayrollRun:
         noncash_bonus_pence=run.noncash_bonus_pence,
         corrects_id=run.id,
         statutory_pay_date=run.statutory_pay_date,
-        calculation_inputs=json.dumps({"payroll_month": payroll_month(run).isoformat()}),
+        calculation_inputs=json.dumps({
+            "payroll_month": payroll_month(run).isoformat(),
+            "overtime_rounding": overtime_pay.saved_method(run),
+        }),
         forecast_stale=True,
         signed_components=run.signed_components,
     )

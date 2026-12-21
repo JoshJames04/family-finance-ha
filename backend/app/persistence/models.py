@@ -673,7 +673,9 @@ class Employment(TimestampMixin, Base):
         nullable=False)
     deduction_mode: Mapped[str] = mapped_column(
         String(20), default="paye", server_default="paye", nullable=False)
-    # Preserve the existing daily convention until the owner chooses otherwise.
+    # Existing employers keep per-entry truncation and their salary policy.
+    overtime_rounding: Mapped[str] = mapped_column(
+        String(16), default="per_entry", server_default="per_entry", nullable=False)
     salary_policy: Mapped[str] = mapped_column(
         String(20), default="annual_daily", server_default="annual_daily", nullable=False)
 

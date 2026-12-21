@@ -20,10 +20,12 @@ from app.api.payroll_scope import authorize_employment
 from app.domain import (
     bonuses,
     overtime_month,
+    overtime_pay,
     pay_calendar,
     paydays,
     payroll_automation,
     payroll_evidence,
+    payroll_rebuild,
     payrun,
     rbac,
     schedule,
@@ -141,6 +143,7 @@ def create_employment(
         employer=body.employer,
         share_payment_method=body.share_payment_method,
         salary_policy=body.salary_policy,
+        overtime_rounding=body.overtime_rounding,
         employment_type=body.employment_type,
         jurisdiction=body.jurisdiction,
         ni_category=body.ni_category,
@@ -189,7 +192,7 @@ def create_employment(
         "create",
         "employment",
         e.id,
-        {"profile_id": p.id, "employer": e.employer},
+        {"profile_id": p.id, "employer": e.employer, "overtime_rounding": e.overtime_rounding},
     )
     return schemas.EmploymentOut.model_validate(e)
 
@@ -516,6 +519,16 @@ def patch_employment(
 ) -> schemas.EmploymentOut:
     e = _get(session, household.id, emp_id)
     changed = body.model_dump(exclude_unset=True)
+    if "overtime_rounding" in changed:
+        if changed["overtime_rounding"] is None:
+            raise HTTPException(422, "overtime rounding method cannot be empty")
+        ot.lock_entries(session, emp_id)
+        session.refresh(e)
+    prior_method = e.overtime_rounding
+    rounding_changed = changed.get("overtime_rounding", prior_method) != prior_method
+    destination_changed = (
+        changed.get("paid_into_account_id", e.paid_into_account_id) != e.paid_into_account_id
+    )
     if "share_payment_method" in changed and changed["share_payment_method"] is None:
         raise HTTPException(422, "share payment method cannot be empty")
     if (
@@ -538,10 +551,12 @@ def patch_employment(
             or not rbac.write_allowed(acct.owner_profile_id, profile)
         ):
             raise HTTPException(404, "paid-into account not found")
+    runs = list(session.scalars(select(PayrollRun).where(PayrollRun.employment_id == e.id)))
+    protected = payroll_rebuild.protected_run_ids(session, runs)
     if "payday_rule" in changed and changed["payday_rule"] != e.payday_rule:
         # Capture the old calendar before changing it, including legacy imports.
-        for run in session.scalars(select(PayrollRun).where(PayrollRun.employment_id == e.id)):
-            if run.status is PayrollRunStatus.forecast:
+        for run in runs:
+            if run.status is PayrollRunStatus.forecast and run.id not in protected:
                 try:
                     snapshot = json.loads(run.calculation_inputs or "{}")
                 except (ValueError, TypeError):
@@ -554,13 +569,18 @@ def patch_employment(
     for k, v in changed.items():
         setattr(e, k, v)
     session.flush()
-    dom.invalidate_forecasts(session, e.id)
-    # Rule/account/activity changes all reshape the projection.
+    for run in runs:
+        if run.status is PayrollRunStatus.forecast and run.id not in protected:
+            run.forecast_stale = True
+    # Include an open, elapsed pay period awaiting its first payslip.
+    previous = {r.id: r.net_pence for r in runs if r.id not in protected}
     payroll_automation.refresh(session, e)
+    if rounding_changed:
+        overtime_month.sync_elapsed(session, e, runs, previous)
     if {"payday_rule", "start_date", "end_date", "is_active"} & changed.keys():
         schedule.rematerialize_payday_transfers(session, household.id, e.profile_id)
-    if "paid_into_account_id" in changed:
-        for r in session.scalars(select(PayrollRun).where(PayrollRun.employment_id == e.id)).all():
+    if destination_changed:
+        for r in runs:
             schedule.rematerialize_payroll_run(session, r)
     emit(
         session,
@@ -569,7 +589,8 @@ def patch_employment(
         "update",
         "employment",
         e.id,
-        {k: str(v) for k, v in changed.items()},
+        {**{k: str(v) for k, v in changed.items()},
+         **({"previous_overtime_rounding": prior_method} if rounding_changed else {})},
     )
     return schemas.EmploymentOut.model_validate(e)
 
@@ -871,7 +892,6 @@ def gross_for_period(
 
 
 def _entry(session: Session, emp_id: int, entry_id: int) -> OvertimeEntry:
-    ot.lock_entries(session, emp_id)
     o = session.get(OvertimeEntry, entry_id, populate_existing=True)
     if o is None or o.employment_id != emp_id:
         raise HTTPException(404, f"overtime entry {entry_id} not found")
@@ -1057,16 +1077,61 @@ def delete_delivery(
     )
 
 
-def _overtime_out(row: OvertimeEntry) -> schemas.OvertimeOut:
-    data = schemas.OvertimeOut.model_validate(row)
-    data.normal_month, data.next_month = overtime_month.months(row.employment, row.work_date)
-    target = overtime_month.rate_target(row)
-    if target is not None:
-        data.rate_change = schemas.OvertimeRatePreview(
-            multiplier_bps=target, pay_pence=row.pay_at(target),
-            pay_month=overtime_month.rate_month(row, data.normal_month),
-        )
-    return data
+def _overtime_rows(ledger: overtime_pay.Ledger) -> dict[int, schemas.OvertimeOut]:
+    result: dict[int, schemas.OvertimeOut] = {}
+    batches: dict[tuple[str, date, bool], list[OvertimeEntry]] = {}
+
+    def quote(key: str, rows: list[OvertimeEntry]) -> None:
+        if key == "week_approve":
+            amounts, peer_delta = ledger.preview(rows, approve=True)
+        elif "rate" in key:
+            rates = {r.id: target.multiplier_bps for r in rows
+                     if (target := result[r.id].rate_change) is not None}
+            amounts, peer_delta = ledger.preview(rows, rates=rates)
+        else:
+            moves = {r.id: r.work_date if r.deferred_to else result[r.id].next_month
+                     for r in rows}
+            amounts, peer_delta = ledger.preview(
+                rows, moves={i: d for i, d in moves.items() if d is not None})
+        for r in rows:
+            item = result[r.id]
+            if item.quotes is None:
+                item.quotes = {}
+            item.quotes[key] = schemas.OvertimeQuote(
+                pay_pence=amounts[r.id], peer_delta_pence=peer_delta)
+            if key == "rate" and item.rate_change:
+                item.rate_change.pay_pence = amounts[r.id]
+
+    for row in ledger.rows:
+        data = schemas.OvertimeOut.model_validate(row)
+        result[row.id] = data
+        data.pay_pence = ledger.pay[row.id]
+        data.revision = ledger.revision(row)
+        data.normal_month, data.next_month = overtime_month.months(row.employment, row.work_date)
+        data.pay_month = ledger.periods[row.id].month or overtime_month.rate_month(
+            row, data.normal_month)
+        target = overtime_month.rate_target(row)
+        if target is not None:
+            data.rate_change = schemas.OvertimeRatePreview(
+                multiplier_bps=target, pay_pence=row.pay_at(target),
+                pay_month=data.pay_month,
+            )
+        if not ledger.context:
+            continue
+        monday = row.work_date - timedelta(days=row.work_date.weekday())
+        if row.status == OvertimeStatus.submitted:
+            batches.setdefault(("week_approve", monday, False), []).append(row)
+        if target is not None:
+            quote("rate", [row])
+            rate_key = ("week_rate", monday, row.original_multiplier_bps is not None)
+            batches.setdefault(rate_key, []).append(row)
+        if data.normal_month and (row.deferred_to or
+                (data.next_month and row.status != OvertimeStatus.rejected)):
+            quote("month", [row])
+            batches.setdefault(("week_month", monday, row.deferred_to is not None), []).append(row)
+    for (key, _, _), rows in batches.items():
+        quote(key, rows)
+    return result
 
 
 @router.post("/{emp_id}/overtime-rate")
@@ -1076,10 +1141,14 @@ def adjust_overtime_rate(
 ) -> list[schemas.OvertimeOut]:
     employer = _get(session, household.id, emp_id)
     with session.begin_nested():
+        ot.lock_entries(session, emp_id)
+        session.refresh(employer)
+        before = overtime_pay.Ledger(session, employer).pay
         changes = overtime_month.adjust_rate(
             session, employer, revisions={item.id: item.revision for item in body.entries},
             week_start=body.week_start, payday_rule=body.payday_rule, undo=body.undo,
         )
+        after = _overtime_rows(overtime_pay.Ledger(session, employer))
         for row, previous in changes:
             emit(
                 session, household.id, actor,
@@ -1087,9 +1156,9 @@ def adjust_overtime_rate(
                 "overtime_entry", row.id,
                 {"employment_id": emp_id, "previous_multiplier_bps": previous,
                  "multiplier_bps": row.multiplier_bps,
-                 "previous_pay_pence": row.pay_at(previous), "pay_pence": row.pay_pence},
+                 "previous_pay_pence": before[row.id], "pay_pence": after[row.id].pay_pence},
             )
-        return [_overtime_out(row) for row, _ in changes]
+        return [after[row.id] for row, _ in changes]
 
 
 @router.post("/{emp_id}/overtime-pay-month")
@@ -1111,7 +1180,8 @@ def move_overtime(
                 {"employment_id": emp_id,
                  "deferred_to": str(row.deferred_to) if row.deferred_to else None},
             )
-        return [_overtime_out(row) for row in moved]
+        after = _overtime_rows(overtime_pay.Ledger(session, employer))
+        return [after[row.id] for row in moved]
 
 
 @router.get("/{emp_id}/overtime-entries", response_model=list[schemas.OvertimeOut])
@@ -1122,11 +1192,8 @@ def list_overtime(
     status: OvertimeStatus | None = None,
 ) -> list[schemas.OvertimeOut]:
     e = _get(session, household.id, emp_id)
-    stmt = select(OvertimeEntry).where(OvertimeEntry.employment_id == e.id)
-    if status is not None:
-        stmt = stmt.where(OvertimeEntry.status == status)
-    rows = session.execute(stmt.order_by(OvertimeEntry.work_date)).scalars().all()
-    return [_overtime_out(r) for r in rows]
+    rows = _overtime_rows(overtime_pay.Ledger(session, e))
+    return [r for r in rows.values() if status is None or r.status == status]
 
 
 @router.post("/{emp_id}/overtime-entries", response_model=schemas.OvertimeOut, status_code=201)
@@ -1163,7 +1230,7 @@ def create_overtime(
         },
     )
     payroll_automation.refresh(session, _get(session, household.id, emp_id))
-    return _overtime_out(o)
+    return _overtime_rows(overtime_pay.Ledger(session, o.employment))[o.id]
 
 
 @router.post(
@@ -1224,7 +1291,9 @@ def overtime_transition(
     session: SessionDep,
     actor: ActorDep,
 ) -> schemas.OvertimeOut:
-    _get(session, household.id, emp_id)
+    e = _get(session, household.id, emp_id)
+    ot.lock_entries(session, emp_id)
+    session.refresh(e)
     o = _entry(session, emp_id, entry_id)
     handlers = {
         "submit": ot.submit,
@@ -1245,8 +1314,8 @@ def overtime_transition(
         o.id,
         {"employment_id": emp_id, "status": o.status.value},
     )
-    payroll_automation.refresh(session, _get(session, household.id, emp_id))
-    return _overtime_out(o)
+    payroll_automation.refresh(session, e)
+    return _overtime_rows(overtime_pay.Ledger(session, o.employment))[o.id]
 
 
 @router.patch("/{emp_id}/overtime-entries/{entry_id}", response_model=schemas.OvertimeOut)
@@ -1259,6 +1328,8 @@ def patch_overtime(
     actor: ActorDep,
 ) -> schemas.OvertimeOut:
     e = _get(session, household.id, emp_id)
+    ot.lock_entries(session, emp_id)
+    session.refresh(e)
     o = _entry(session, emp_id, entry_id)
     changed = body.model_dump(exclude_unset=True)
     ot.update_entry(
@@ -1281,8 +1352,8 @@ def patch_overtime(
         o.id,
         {"employment_id": emp_id, "fields": sorted(changed.keys())},
     )
-    payroll_automation.refresh(session, _get(session, household.id, emp_id))
-    return _overtime_out(o)
+    payroll_automation.refresh(session, e)
+    return _overtime_rows(overtime_pay.Ledger(session, o.employment))[o.id]
 
 
 @router.delete("/{emp_id}/overtime-entries/{entry_id}", status_code=204)
@@ -1293,10 +1364,12 @@ def delete_overtime(
     session: SessionDep,
     actor: ActorDep,
 ) -> None:
-    _get(session, household.id, emp_id)
+    e = _get(session, household.id, emp_id)
+    ot.lock_entries(session, emp_id)
+    session.refresh(e)
     o = _entry(session, emp_id, entry_id)
     ot.delete_entry(session, o)
-    payroll_automation.refresh(session, _get(session, household.id, emp_id))
+    payroll_automation.refresh(session, e)
     emit(
         session,
         household.id,
